@@ -284,7 +284,13 @@ def assist(source,target,settings,cached_ocr=None,cached_verifiers=None,cached_o
                     item=ocr_slide(prs,slide,page,scan_images[i],records[i],verified,approvals,orientation=angles.get(i,0))
                     if i not in verifiers and i not in oxr_records:
                         item['warnings'].append('independent_ocr_verification_unavailable')
-                    item['verification_engines']=(['Unlimited OCR 2'] if i in verifiers else [])+(['SoMark OXR'] if i in oxr_records else [])
+                    engines = []
+                    if i in verifiers:
+                        name = 'Tesseract' if verifiers[i].get('engine') == 'Tesseract' else 'Unlimited OCR 2'
+                        engines.append(name)
+                    if i in oxr_records:
+                        engines.append('SoMark OXR')
+                    item['verification_engines'] = engines
                 else:
                     with closing(page.get_textpage()) as tp:reference=tp.get_text_range()
                     reference=reference_text(page,reference)

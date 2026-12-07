@@ -21,7 +21,7 @@ const git = (...values) =>
   execFileSync("git", values, { cwd: repository, encoding: "utf8" }).trim();
 if (
   git("remote", "get-url", "origin") !==
-    "https://github.com/Grace-SA/smartpdf.git" ||
+    "https://github.com/Grace-SA/smartpdf-public.git" ||
   git("ls-remote", "origin", "refs/heads/main").split(/\s/)[0] !==
     release.commit
 )

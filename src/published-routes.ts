@@ -15,6 +15,7 @@ export const publicTools = enabledTools(
   reviewProtect,
   !import.meta.env.PROD || import.meta.env.VITE_ENABLE_EXCEL === "true",
   !import.meta.env.PROD || import.meta.env.VITE_ENABLE_PDF_EXCEL === "true",
+  !import.meta.env.PROD || import.meta.env.VITE_ENABLE_PDF_WORD !== "false",
 );
 export const toolFromPath = (pathname: string) =>
   catalogPath(pathname, publicTools);

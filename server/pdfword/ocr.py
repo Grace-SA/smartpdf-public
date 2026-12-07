@@ -320,6 +320,13 @@ class OCR:
             done.unlink(missing_ok=True)
 
     def recognize(self, image, width, height, complex_layout=False):
+        if self.engine == "tesseract":
+            from cpu_ocr import recognize
+            blocks = recognize(image, width, height)
+            self.last_engine = "tesseract"
+            self.last_page_size = (width, height)
+            self.last_native_coordinates = True
+            return blocks
         if not self.python or not self.model_root:
             raise Rejected("This page needs OCR. The OCR worker is not configured.")
         self.last_engine = None
