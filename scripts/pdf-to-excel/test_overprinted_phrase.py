@@ -71,3 +71,19 @@ class OverprintedPhraseTests(unittest.TestCase):
                 c["text"] for c in table["cells"] if (c["r"], c["c"]) == (1, 0)
             )
             self.assertEqual(value, "A B C D E")
+
+
+class WrappedCompoundTests(unittest.TestCase):
+    def test_only_complete_native_compounds_on_the_same_page_join(self):
+        from source_phrases import join_attested_compounds
+        from unittest.mock import Mock
+
+        page = Mock()
+        page.extract_words.return_value = [
+            {"text": "(re-tested),"}, {"text": "x-extra-large"}
+        ]
+        table = {"cells": [{"text": "Re-\nTested"}, {"text": "extra-\nlarge"},
+                           {"text": "A-\n007"}, {"text": "no-\nmatch"}]}
+        join_attested_compounds(table, page)
+        self.assertEqual([cell["text"] for cell in table["cells"]],
+                         ["Re-Tested", "extra-\nlarge", "A-\n007", "no-\nmatch"])

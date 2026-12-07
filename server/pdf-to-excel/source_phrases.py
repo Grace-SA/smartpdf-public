@@ -1,8 +1,31 @@
 """Recover complete native word sequences clipped by a model text box."""
 
 import math
+import re
 from statistics import median
 import unicodedata
+
+
+_WRAPPED_COMPOUND = re.compile(r"(?<![\w-])([A-Za-z]+)-\n([A-Za-z]+)(?![\w-])")
+
+
+def join_attested_compounds(table, page):
+    """Join a wrapped word only when the page independently spells it with a hyphen."""
+    candidates = [cell for cell in table["cells"] if _WRAPPED_COMPOUND.search(cell["text"])]
+    if not candidates:
+        return
+    words = {
+        token.casefold()
+        for word in page.extract_words()
+        for token in re.findall(r"(?<![\w-])[A-Za-z]+-[A-Za-z]+(?![\w-])", word["text"])
+    }
+
+    def join(match):
+        compound = "-".join(match.groups())
+        return compound if compound.casefold() in words else match.group()
+
+    for cell in candidates:
+        cell["text"] = _WRAPPED_COMPOUND.sub(join, cell["text"])
 
 
 def restore_line_order(text, original, chars):

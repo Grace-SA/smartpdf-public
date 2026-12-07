@@ -921,6 +921,10 @@ def convert_pages(source, output, selected, count, layout, ocr):
                     if sizes:
                         t["fontSize"] = max(6, min(14, median(sizes)))
                 apply_source_typography(t, page)
+                if not image_only and not page.rotation and index + 1 not in ocr_pages:
+                    from source_phrases import join_attested_compounds
+
+                    join_attested_compounds(t, page)
                 view = visible_box(page)
                 t["sourcePageOrientation"] = (
                     "landscape" if view[2] - view[0] > view[3] - view[1] else "portrait"
