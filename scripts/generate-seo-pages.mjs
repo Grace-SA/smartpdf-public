@@ -9,14 +9,15 @@ const publicTools = enabledTools(
   reviewProtect,
   reviewExcel,
   process.env.VITE_ENABLE_PDF_EXCEL === "true",
+  process.env.VITE_ENABLE_PDF_WORD !== "false",
 );
 const pages = {
   "pdf-to-word": {
     title: "PDF to Word - Editable Text | Smart PDF",
     description:
-      "Convert simple text PDFs into editable Word documents with explicit cloud upload. Scans, tables, columns and graphics are not supported yet. Check the Word document before sharing.",
+      "Convert PDF text to editable Word documents. Check the processing location and supported layouts before uploading.",
     keywords: "pdf to word, pdf to docx, editable word document",
-    heading: "Convert simple text PDFs to Word",
+    heading: "Convert PDF to Word",
   },
   "powerpoint-to-pdf": {
     title: "PowerPoint to PDF – PPTX Conversion | Smart PDF",

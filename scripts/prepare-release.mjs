@@ -26,7 +26,7 @@ if (git("status", "--porcelain"))
   );
 if (
   git("remote", "get-url", "origin") !==
-  "https://github.com/Grace-SA/smartpdf.git"
+  "https://github.com/Grace-SA/smartpdf-public.git"
 )
   throw new Error("Unexpected release repository.");
 git("fetch", "origin", "main");
@@ -111,7 +111,8 @@ fs.writeFileSync(
         word: true,
         ppt: true,
         excel: !!localProof || process.env.VITE_ENABLE_EXCEL === "true",
-        pdfword: true,
+        pdfword: process.env.VITE_ENABLE_PDF_WORD !== "false",
+        pdfExcel: process.env.VITE_ENABLE_PDF_EXCEL === "true",
         unlock: true,
         protect: false,
       },

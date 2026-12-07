@@ -25,6 +25,10 @@ def run(directory):
         or os.environ.get("OFFICE_SHARED_MODE") == "true"
     ):
         raise RuntimeError("The v2 reference runtime is local acceptance only")
+    return convert_job(directory)
+
+
+def convert_job(directory):
     directory = Path(directory).resolve()
     cancel = directory / "cancel"
     signal.signal(signal.SIGTERM, lambda *_: cancel.touch())

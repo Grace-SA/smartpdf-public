@@ -22,6 +22,23 @@ Parameters:
     Default: ""
     NoEcho: true
     AllowedPattern: "^$|^[a-f0-9]{64}$"
+  ReverseOriginDomain:
+    Type: String
+    Default: ""
+    Description: TLS hostname of the dedicated PDF to Office origin.
+  ReverseOriginSecret:
+    Type: String
+    Default: ""
+    NoEcho: true
+    AllowedPattern: "^$|^[a-f0-9]{64}$"
+  ReverseWordEnabled:
+    Type: String
+    Default: "false"
+    AllowedValues: ["false", "true"]
+  ReverseExcelEnabled:
+    Type: String
+    Default: "false"
+    AllowedValues: ["false", "true"]
   WordApiEnabled:
     Type: String
     Default: "false"
@@ -40,12 +57,25 @@ Parameters:
 
 Conditions:
   HasCertificate: !Not [!Equals [!Ref CertificateArn, ""]]
+  HasReverseOrigin: !And
+    - !Not [!Equals [!Ref ReverseOriginDomain, ""]]
+    - !Not [!Equals [!Ref ReverseOriginSecret, ""]]
+    - !Or
+      - !Equals [!Ref ReverseWordEnabled, "true"]
+      - !Equals [!Ref ReverseExcelEnabled, "true"]
+  HasReverseWord: !And
+    - !Condition HasReverseOrigin
+    - !Equals [!Ref ReverseWordEnabled, "true"]
+  HasReverseExcel: !And
+    - !Condition HasReverseOrigin
+    - !Equals [!Ref ReverseExcelEnabled, "true"]
   HasWordOrigin: !Not [!Equals [!Ref WordOriginDomain, ""]]
   HasWordApi: !And
     - !Condition HasWordOrigin
     - !Equals [!Ref WordApiEnabled, "true"]
     - !Not [!Equals [!Ref WordOriginSecret, ""]]
   HasPdfWordApi: !And
+    - !Not [!Condition HasReverseWord]
     - !Condition HasWordApi
     - !Equals [!Ref PdfWordApiEnabled, "true"]
   HasPptApi: !And
@@ -251,6 +281,22 @@ Resources:
           Headers: [Host, Origin, Content-Type]
         QueryStringsConfig:
           QueryStringBehavior: none
+
+  ReverseOriginRequestPolicy:
+    Type: AWS::CloudFront::OriginRequestPolicy
+    Condition: HasReverseOrigin
+    Properties:
+      OriginRequestPolicyConfig:
+        Name: !Sub ${AWS::StackName}-reverse-origin
+        CookiesConfig:
+          CookieBehavior: whitelist
+          Cookies: [pdfword_session, pdf_excel_session]
+        HeadersConfig:
+          HeaderBehavior: whitelist
+          Headers: [Origin, Content-Type, Sec-Fetch-Site]
+        QueryStringsConfig:
+          QueryStringBehavior: whitelist
+          QueryStrings: [ocr, pages, layout]
 
   WordAcmeRequestPolicy:
     Type: AWS::CloudFront::OriginRequestPolicy
@@ -474,6 +520,19 @@ Resources:
           - CloudFrontDefaultCertificate: true
         Origins:
           - !If
+            - HasReverseOrigin
+            - Id: reverse-office
+              DomainName: !Ref ReverseOriginDomain
+              OriginCustomHeaders:
+                - HeaderName: X-SmartPDF-Origin
+                  HeaderValue: !Ref ReverseOriginSecret
+              ConnectionAttempts: 1
+              CustomOriginConfig:
+                OriginProtocolPolicy: https-only
+                OriginReadTimeout: 120
+                OriginSSLProtocols: [TLSv1.2]
+            - !Ref AWS::NoValue
+          - !If
             - HasWordOrigin
             - Id: word-acme
               DomainName: !Ref WordOriginDomain
@@ -517,6 +576,30 @@ Resources:
             - EventType: viewer-request
               FunctionARN: !GetAtt RouteFunction.FunctionARN
         CacheBehaviors:
+          - !If
+            - HasReverseWord
+            - PathPattern: api/pdfword/*
+              TargetOriginId: reverse-office
+              ViewerProtocolPolicy: https-only
+              AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+              CachedMethods: [GET, HEAD]
+              Compress: false
+              CachePolicyId: !Ref NoCachePolicy
+              OriginRequestPolicyId: !Ref ReverseOriginRequestPolicy
+              ResponseHeadersPolicyId: !Ref SecurityHeaders
+            - !Ref AWS::NoValue
+          - !If
+            - HasReverseExcel
+            - PathPattern: api/pdf-to-excel/*
+              TargetOriginId: reverse-office
+              ViewerProtocolPolicy: https-only
+              AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+              CachedMethods: [GET, HEAD]
+              Compress: false
+              CachePolicyId: !Ref NoCachePolicy
+              OriginRequestPolicyId: !Ref ReverseOriginRequestPolicy
+              ResponseHeadersPolicyId: !Ref SecurityHeaders
+            - !Ref AWS::NoValue
           - !If
             - HasWordOrigin
             - PathPattern: .well-known/acme-challenge/*

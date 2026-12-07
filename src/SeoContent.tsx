@@ -21,7 +21,7 @@ export const seoPages: Record<PublicTool, SeoPage> = {
   pdfword: {
     title: "PDF to Word - Editable Text | Smart PDF",
     description:
-      "Convert simple text PDFs into editable Word documents with cloud processing. Upload only when you start. Scans and complex layouts are not supported yet.",
+      "Convert PDF text into editable Word documents. Check the supported layouts and processing location before uploading.",
     keywords: "pdf to word, pdf to docx, editable word document",
     heading: "PDF to Word",
     intro:

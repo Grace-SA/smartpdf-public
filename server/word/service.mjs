@@ -107,7 +107,13 @@ export function runStirling(job, update, adapter = runner, timeoutMs = 300000) {
       process.env.PDFWORD_LOCAL_V2 === "1" &&
       path.resolve(adapter) ===
         fileURLToPath(new URL("../pdfword/local_runner.py", import.meta.url));
-    const maximumDeadline = localPdfWord ? 2 * 3600000 : 3600000;
+    const linuxPdfWord =
+      process.env.PDFWORD_LINUX_WORKER === "1" &&
+      process.platform === "linux" &&
+      path.resolve(adapter) ===
+        fileURLToPath(new URL("../pdfword/linux_runner.py", import.meta.url));
+    const maximumDeadline =
+      localPdfWord || linuxPdfWord ? 2 * 3600000 : 3600000;
     if (
       !Number.isInteger(timeoutMs) ||
       timeoutMs < 1000 ||
@@ -228,7 +234,11 @@ export async function createWordService(options = {}) {
     ? (options.processingTtlMs ?? 16 * 60000)
     : 16 * 60000;
   const maximumProcessingTtlMs =
-    pdfword && process.env.PDFWORD_LOCAL_V2 === "1" ? 6 * 3600000 : 3600000;
+    pdfword &&
+    (process.env.PDFWORD_LOCAL_V2 === "1" ||
+      process.env.PDFWORD_LINUX_WORKER === "1")
+      ? 6 * 3600000
+      : 3600000;
   if (
     !Number.isInteger(processingTtlMs) ||
     processingTtlMs < 16 * 60000 ||

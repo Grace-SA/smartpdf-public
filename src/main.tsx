@@ -32,7 +32,8 @@ if (["smartpdf.com.au", "www.smartpdf.com.au"].includes(location.hostname)) {
 }
 
 createRoot(document.getElementById("root")!).render(
-  /^\/pdf-to-word\/?$/.test(location.pathname) ? (
+  (!import.meta.env.PROD || import.meta.env.VITE_ENABLE_PDF_WORD !== "false") &&
+    /^\/pdf-to-word\/?$/.test(location.pathname) ? (
     <WordBoundary title="PDF to Word">
       <Suspense fallback={<main>Opening PDF to Word...</main>}>
         <PdfWordPage />

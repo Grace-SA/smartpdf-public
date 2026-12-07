@@ -29,6 +29,7 @@ type Service = {
     reconstruction?: boolean;
     reviewCandidate?: boolean;
     ocr?: boolean;
+    ocrEngine?: "tesseract";
     stirlingNative?: boolean;
     nativeTables?: boolean;
   };
@@ -507,6 +508,14 @@ export function PdfWordPage() {
               <p>
                 Your PDF is uploaded only when you choose Upload and convert.
               </p>
+              {service?.capabilities?.ocrEngine === "tesseract" && (
+                <p>
+                  Clear English and simplified Chinese scans can be transcribed
+                  into editable text. Scanned tables, illustrations and
+                  uncertain text may be refused. Compare names and numbers with
+                  the original.
+                </p>
+              )}
               {service?.capabilities?.reconstruction &&
                 !service.capabilities.ocr && (
                   <p>Scanned PDFs are unavailable on this server.</p>
@@ -516,7 +525,9 @@ export function PdfWordPage() {
                 <p>{service?.region}</p>
                 <p>
                   {service
-                    ? `Temporary files expire within ${service.retentionMinutes} minutes; you can delete them sooner.`
+                    ? service.capabilities?.ocrEngine === "tesseract"
+                      ? `Results expire within ${service.retentionMinutes} minutes after conversion. You can cancel and delete a job sooner.`
+                      : `Temporary files expire within ${service.retentionMinutes} minutes; you can delete them sooner.`
                     : "Processing details will be available when connected."}
                 </p>
               </details>
@@ -643,20 +654,29 @@ export function PdfWordPage() {
               </a>
             </span>
           )}
-          {service?.capabilities?.reconstruction && (
+          {service?.capabilities?.ocrEngine === "tesseract" && (
             <span>
               OCR technology:{" "}
-              <a href="https://github.com/SoMarkAI/OXR">
-                Powered by SoMark OXR
-              </a>
-              {" · "}
-              <a href="https://huggingface.co/baidu/Unlimited-OCR-2">
-                Unlimited-OCR-2
-              </a>
-              {" · "}
-              <a href="https://github.com/PaddlePaddle/PaddleOCR">PaddleOCR</a>
+              <a href="https://github.com/tesseract-ocr/tesseract">Tesseract</a>
             </span>
           )}
+          {service?.capabilities?.reconstruction &&
+            !service.capabilities.ocrEngine && (
+              <span>
+                OCR technology:{" "}
+                <a href="https://github.com/SoMarkAI/OXR">
+                  Powered by SoMark OXR
+                </a>
+                {" · "}
+                <a href="https://huggingface.co/baidu/Unlimited-OCR-2">
+                  Unlimited-OCR-2
+                </a>
+                {" · "}
+                <a href="https://github.com/PaddlePaddle/PaddleOCR">
+                  PaddleOCR
+                </a>
+              </span>
+            )}
           {service?.capabilities?.nativeTables && (
             <span>
               Table parsing:{" "}

@@ -338,7 +338,7 @@ export async function verifyGitHubRelease(repository, commit) {
   if (!password)
     throw Error("Sign in to GitHub using Git Credential Manager first.");
   const response = await fetch(
-    `https://api.github.com/repos/Grace-SA/smartpdf/actions/runs?head_sha=${commit}&event=push&per_page=100`,
+    `https://api.github.com/repos/Grace-SA/smartpdf-public/actions/runs?head_sha=${commit}&event=push&per_page=100`,
     {
       headers: {
         Authorization: `Bearer ${password}`,
