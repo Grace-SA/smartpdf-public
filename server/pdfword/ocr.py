@@ -320,18 +320,33 @@ class OCR:
             done.unlink(missing_ok=True)
 
     def recognize(self, image, width, height, complex_layout=False):
-        if self.engine == "tesseract":
+        if self.engine in ("tesseract", "tesseract-oxr"):
             from cpu_ocr import recognize
-            blocks = recognize(image, width, height)
-            self.last_engine = "tesseract"
-            self.last_page_size = (width, height)
-            self.last_native_coordinates = True
-            return blocks
+            started = time.monotonic()
+            try:
+                blocks = recognize(image, width, height)
+            except Rejected:
+                if self.engine == "tesseract":
+                    raise
+            else:
+                self.last_engine = "tesseract"
+                self.last_page_size = (width, height)
+                self.last_native_coordinates = True
+                return blocks
         if not self.python or not self.model_root:
             raise Rejected("This page needs OCR. The OCR worker is not configured.")
         self.last_engine = None
         self.last_page_size = None
         self.last_native_coordinates = False
+        if self.engine == "tesseract-oxr":
+            if self.cancel and Path(self.cancel).exists():
+                raise Rejected("Conversion cancelled.")
+            budget = min(120, 180 - (time.monotonic() - started))
+            if budget < 1:
+                raise Rejected("OCR timed out. Try a shorter document.")
+            blocks = self._recognize(image, width, height, "oxr", budget)
+            self.last_engine = "oxr"
+            return blocks
         if self.engine != "auto" or not (Path(self.model_root) / "u2").is_dir():
             engine = "oxr" if self.engine == "auto" else self.engine
             result = self._recognize(image, width, height, engine, 180)

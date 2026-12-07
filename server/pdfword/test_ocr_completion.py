@@ -125,3 +125,8 @@ class CompletionTests(unittest.TestCase):
     def test_u2_still_refuses_token_limited_whole_page(self):
         result, _ = self.run_pipeline([], [8], engine="u2")
         self.assertTrue(result["truncated"])
+
+    def test_large_fallback_does_not_use_oxr_cpu_cast(self):
+        with patch.dict("os.environ", PDFWORD_OXR_CPU_FP32="1"):
+            result, _ = self.run_pipeline([], [1], engine="u2")
+        self.assertFalse(result["truncated"])

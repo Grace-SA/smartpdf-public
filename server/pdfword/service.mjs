@@ -11,6 +11,9 @@ const taskPolicy = JSON.parse(
 );
 
 const linuxWorker = process.env.PDFWORD_LINUX_WORKER === "1";
+const linuxOcr =
+  linuxWorker &&
+  ["tesseract", "tesseract-oxr"].includes(process.env.PDFWORD_OCR_ENGINE);
 const runner = fileURLToPath(
   new URL(
     linuxWorker
@@ -33,9 +36,7 @@ export function createPdfWordService(options = {}) {
         : taskPolicy.legacyQueuedTaskSeconds),
     capabilities: {
       reconstruction,
-      ...(linuxWorker && process.env.PDFWORD_OCR_ENGINE === "tesseract"
-        ? { ocrEngine: "tesseract" }
-        : {}),
+      ...(linuxOcr ? { ocrEngine: process.env.PDFWORD_OCR_ENGINE } : {}),
       nativeTables: reconstruction && Boolean(process.env.PDFWORD_TABLE_PYTHON),
       reviewCandidate:
         reconstruction && process.env.PDFWORD_REVIEW_CANDIDATE === "1",
@@ -44,7 +45,7 @@ export function createPdfWordService(options = {}) {
         process.env.PDFWORD_NATIVE_ENGINE === "stirling" &&
         Boolean(process.env.PDFWORD_STIRLING_RUNTIME),
       ocr:
-        (linuxWorker && process.env.PDFWORD_OCR_ENGINE === "tesseract") ||
+        linuxOcr ||
         (process.env.PDFWORD_LOCAL_V2 === "1" &&
           Boolean(
             process.env.PDFWORD_OCR_PYTHON && process.env.PDFWORD_MODEL_ROOT,

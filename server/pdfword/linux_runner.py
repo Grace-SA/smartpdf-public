@@ -17,7 +17,8 @@ def main(argument):
     ):
         raise RuntimeError("A dedicated non-root Linux worker is required.")
     if argument == "--reap":
-        if os.getenv("PDFWORD_OCR_ENGINE") == "tesseract":
+        engine = os.getenv("PDFWORD_OCR_ENGINE")
+        if engine in ("tesseract", "tesseract-oxr"):
             available = subprocess.check_output(
                 ["tesseract", "--list-langs"], text=True, timeout=5
             ).splitlines()
@@ -25,6 +26,11 @@ def main(argument):
                 raise RuntimeError(
                     "Install the English and simplified Chinese OCR language packs."
                 )
+        if engine == "tesseract-oxr":
+            model = Path(os.environ["PDFWORD_MODEL_ROOT"]) / "oxr" / "model.safetensors"
+            python = Path(os.environ["PDFWORD_OCR_PYTHON"])
+            if not model.is_file() or not python.is_file() or not os.access(python, os.X_OK):
+                raise RuntimeError("The local OXR runtime and weights must be installed.")
         return 0
     root = Path(os.environ["PDFWORD_DATA_DIR"]).resolve(strict=True)
     directory = Path(argument).resolve(strict=True)

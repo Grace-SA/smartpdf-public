@@ -1,4 +1,4 @@
-"""Bounded Apple Silicon OCR subprocesses for local acceptance only."""
+"""Bounded, job-scoped MLX inference for the Word OCR adapters."""
 
 import asyncio
 from contextvars import ContextVar
@@ -24,7 +24,17 @@ def main(request):
     name = {"u2": "u2", "oxr": "oxr", "paddle": "paddle-vl"}[engine]
     key = str(root / name)
     if _loaded is None:
-        _loaded = (key, *load(key, trust_remote_code=False))
+        cpu_oxr = engine == "oxr" and os.environ.get("PDFWORD_OXR_CPU_FP32") == "1"
+        if cpu_oxr:
+            import mlx.core as mx
+
+            mx.set_default_device(mx.cpu)
+        model, processor = load(key, trust_remote_code=False)
+        if cpu_oxr:
+            # The x86 CPU runtime can use SGEMM for FP32 on the same weights.
+            # U2 is substantially larger and has a separate memory budget.
+            model.set_dtype(mx.float32)
+        _loaded = (key, model, processor)
     if _loaded[0] != key:
         raise ValueError("A model process is scoped to one engine")
     _, model, processor = _loaded

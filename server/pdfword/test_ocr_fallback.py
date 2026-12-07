@@ -118,3 +118,27 @@ class FallbackTests(unittest.TestCase):
                 with self.assertRaises(Rejected):
                     ocr.recognize(image, 612, 792)
                 self.assertEqual(call.call_count, 1)
+
+    def test_cpu_candidate_falls_back_only_after_local_refusal(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(
+            os.environ, PDFWORD_MODEL_ROOT=tmp, PDFWORD_OCR_PYTHON="python"
+        ):
+            root = Path(tmp)
+            page = root / "page.png"
+            ocr = OCR(root, cancel=root / "cancel", engine="tesseract-oxr")
+            text = [{"kind": "paragraph", "text": "00123"}]
+            with patch("cpu_ocr.recognize", return_value=text), patch.object(ocr, "_recognize") as strong:
+                self.assertEqual(ocr.recognize(page, 100, 100), text)
+                self.assertTrue(ocr.last_native_coordinates)
+                strong.assert_not_called()
+            with patch("cpu_ocr.recognize", side_effect=Rejected("Uncertain")), patch.object(
+                ocr, "_recognize", return_value=[{"kind": "table"}]
+            ) as strong:
+                self.assertEqual(ocr.recognize(page, 100, 100), [{"kind": "table"}])
+                self.assertEqual(ocr.last_engine, "oxr")
+                self.assertEqual(strong.call_args.args[3], "oxr")
+                self.assertLessEqual(strong.call_args.args[4], 120)
+                (root / "cancel").touch()
+                with self.assertRaisesRegex(Rejected, "cancelled"):
+                    ocr.recognize(page, 100, 100)
+                self.assertEqual(strong.call_count, 1)
