@@ -91,6 +91,8 @@ export async function createPdfExcelService(options = {}) {
     region: process.env.PDF_EXCEL_REGION || "Self-hosted conversion server",
     retentionMinutes: Math.ceil((ttl + 10000) / 60000),
   };
+  if (path.isAbsolute(process.env.PDF_EXCEL_AI_SOCKET || ""))
+    metadata.cloudRecognition = true;
   if (!options.run) {
     metadata.available = await new Promise((resolve) => {
       const c = spawn(python, [
@@ -261,6 +263,14 @@ if models:
           !["tables", "single"].includes(layout)
         )
           return json(res, 400, { error: "Invalid conversion options." });
+        const cloud = url.searchParams.getAll("cloud");
+        if (
+          cloud.length &&
+          (cloud.length !== 1 || cloud[0] !== "1" || !metadata.cloudRecognition)
+        )
+          return json(res, 400, {
+            error: "Cloud recognition is unavailable or its option is invalid.",
+          });
         if (ocr && !metadata.ocr)
           return json(res, 400, {
             error:
@@ -280,7 +290,12 @@ if models:
           dir,
           session,
           state: "uploading",
-          options: { pages, layout, ocr },
+          options: {
+            pages,
+            layout,
+            ocr,
+            ...(cloud.length ? { cloudRecognition: true } : {}),
+          },
           controller: new AbortController(),
           expires: Date.now() + ttl,
         };
