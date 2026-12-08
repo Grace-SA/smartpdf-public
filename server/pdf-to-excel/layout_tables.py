@@ -714,7 +714,7 @@ def refine_predictions(item, page):
     from layout_paragraph_rows import recover as recover_paragraphs
     from layout_header_spans import recover as recover_header_spans
     from layout_section_labels import recover as recover_section_labels
-    from layout_native_rowspans import recover as recover_native_rowspans
+    from layout_native_rowspans import recover as recover_native_rowspans, recover_band_headers
 
     refined = [
         recover_native_rowspans(
@@ -740,7 +740,7 @@ def refine_predictions(item, page):
         )
         for part in result
     ]
-    return [recover_section_labels(part, page) for part in refined]
+    return [recover_section_labels(recover_band_headers(part, page), page) for part in refined]
 
 
 def restore_stub_header(data, page):

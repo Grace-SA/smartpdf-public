@@ -322,3 +322,152 @@ def _recover(item, page):
         deepcopy(changes.get(id(c), c)) for c in cells if id(c) not in remove
     ]
     return out
+
+
+def recover_band_headers(item, page):
+    """Join an unsplit outside column beside a physically grouped two-tier header."""
+    try:
+        return _recover_band_headers(item, page)
+    except (KeyError, ValueError, TypeError, AttributeError, IndexError, OverflowError):
+        return item
+
+
+def _recover_band_headers(item, page):
+    from layout_tables import local_box
+
+    rows = item["data"]["table_cells"]
+    header = [c for c in rows if c.get("column_header")]
+    if not header or max(c["end_row_offset_idx"] for c in header) != 2:
+        return item
+    groups = [
+        c
+        for c in header
+        if c["start_row_offset_idx"] == 0 and c["row_span"] == 1 and c["col_span"] > 1
+    ]
+    if not groups or not all(c.get("bbox") for c in header if c["text"].strip()):
+        return item
+    boxes = [model_box(c["bbox"], page) for c in header if c["text"].strip()]
+    if not boxes or not all(_valid_box(box) for box in boxes):
+        return item
+    top = min(b[1] for b in boxes)
+    bottom = max(b[3] for b in boxes)
+    physical = physical_page(page)
+    bars = [
+        e
+        for e in getattr(physical, "rects", ())
+        if e.get("fill") and 0 < e["bottom"] - e["top"] <= 3 and e["x1"] - e["x0"] >= 9
+    ]
+    upper = [e for e in bars if top - 8 <= e["bottom"] <= top + 0.5]
+    lower = [e for e in bars if bottom - 2 <= e["top"] <= bottom + 5]
+    if not upper or not lower:
+        return item
+    for col in (0, item["data"]["num_cols"] - 1):
+        target = [
+            c
+            for c in header
+            if c["start_col_offset_idx"] <= col < c["end_col_offset_idx"]
+        ]
+        if not target or any(c["row_span"] != 1 or c["col_span"] != 1 for c in target):
+            continue
+        target.sort(key=lambda c: c["start_row_offset_idx"])
+        first = target[0]
+        if (
+            first["start_row_offset_idx"] != 0
+            or not first["text"].strip()
+            or len(target) > 2
+        ):
+            continue
+        other = target[1] if len(target) == 2 else None
+        if other and (other["start_row_offset_idx"], other["end_row_offset_idx"]) != (
+            1,
+            2,
+        ):
+            continue
+        if other and other["text"].strip():
+            # A wrapped lower-case continuation flanked by repeated subheaders.
+            # Two independent column titles must keep their original row ownership.
+            words = other["text"].split()
+            if (
+                len(groups) < 2
+                or len(words) != 1
+                or not words[0].isalpha()
+                or not words[0].islower()
+                or len(first["text"].split()) != 1
+            ):
+                continue
+        selected = [c for c in target if c["text"].strip()]
+        parts = [model_box(c["bbox"], page) for c in selected]
+        x0, x1 = min(b[0] for b in parts), max(b[2] for b in parts)
+        framed = [
+            (a, b)
+            for a in upper
+            for b in lower
+            if a["x0"] <= x0
+            and x1 <= a["x1"]
+            and abs(a["x0"] - b["x0"]) < 1
+            and abs(a["x1"] - b["x1"]) < 1
+        ]
+        if len(framed) != 1:
+            continue
+        a, b = framed[0]
+        # The top rule beside this single-column frame must widen over multiple
+        # distinct lower segments. This excludes a simple two-row ungrouped table.
+        side = "x1" if col == 0 else "x0"
+        opposite = "x0" if col == 0 else "x1"
+        adjacent = [h for h in upper if abs(h[opposite] - a[side]) < 1]
+        if len(adjacent) != 1:
+            continue
+        group = adjacent[0]
+        children = [
+            v
+            for v in lower
+            if group["x0"] - 1 <= v["x0"] and v["x1"] <= group["x1"] + 1
+        ]
+        if len(children) < 2:
+            continue
+        left, right = a["x0"], a["x1"]
+        if any(
+            e.get("orientation") == "h"
+            and a["bottom"] + 0.5 < e["top"] < b["top"] - 0.5
+            and min(e["x1"], right) - max(e["x0"], left) > 2
+            for e in physical.edges
+        ):
+            continue
+        if any(
+            v["x0"] < right
+            and v["x1"] > left
+            and v["top"] < b["top"]
+            and v["bottom"] > a["bottom"]
+            for v in getattr(physical, "annots", ())
+        ):
+            continue
+        chars = [
+            v
+            for v in page.chars
+            if left < (v["x0"] + v["x1"]) / 2 < right
+            and a["bottom"] < (v["top"] + v["bottom"]) / 2 < b["top"]
+        ]
+        text = "\n".join(c["text"].strip() for c in selected)
+        if (
+            not chars
+            or not all(v.get("upright") for v in chars)
+            or _compact(extract_text(chars)) != _compact(text)
+        ):
+            continue
+        if len(selected) == 2 and abs(sum(parts[0][::2]) - sum(parts[1][::2])) > 6:
+            continue
+        merged = dict(
+            first,
+            text=text,
+            row_span=2,
+            end_row_offset_idx=2,
+            bbox=local_box(
+                [x0, min(v[1] for v in parts), x1, max(v[3] for v in parts)], page
+            ),
+        )
+        result = deepcopy(item)
+        result["data"]["table_cells"] = [
+            deepcopy(c) for c in rows if c not in target
+        ] + [merged]
+        return result
+    return item

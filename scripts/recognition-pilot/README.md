@@ -23,4 +23,22 @@ The payload contains two inline PNG images. Two input-count measurements isolate
 
 A completed response must match all reference objects in order, literal text, row and column ownership, spans, and the four ink bounds within eight pixels on a 768 × 512 image. Numeric strings are independently reread from original pixel crops before export. An uncertain result, missing object or mismatched value fails the page. The evaluator reopens the files. Excel preserves literal identifiers and signed amounts. Word uses paragraphs and real table cells. PowerPoint uses a native table when its pixel grid and cell geometry agree, and positioned editable textboxes otherwise. Shapes and cell merges are checked after reopening. The fixture metrics cover these cases only.
 
-All nine fixtures are synthetic. Six were used for protocol development. The faint bilingual table, skewed ledger and small-decimal table were evaluated after freezing the second prompt. Consumer documents require a separate, explicit cloud opt-in and a local-only path. The API request uses `store=false`; default abuse-monitoring retention may still apply. [OpenAI data controls](https://developers.openai.com/api/docs/guides/your-data)
+The original nine fixtures are synthetic. Six were used for protocol development. The faint bilingual table, skewed ledger and small-decimal table were evaluated after freezing the second prompt. Consumer documents require a separate, explicit cloud opt-in and a local-only path. The API request uses `store=false`; default abuse-monitoring retention may still apply. [OpenAI data controls](https://developers.openai.com/api/docs/guides/your-data)
+
+## Source-positioned Office output
+
+Six additional original ledger scans cover three page sizes from the previous geometry regression and three new layouts. The local worker supplies the editable table. Two saved cloud readings must independently reproduce its literal text, structure and cell ownership. The aligner fits the editable table to the measured source grid and reads every numeric field from the full-resolution original pixels. The following offline command replays a three-page synthetic check after collecting both models' readings under the same pilot state directory. Set `PDFWORD_GRID_FONT` to the absolute path of the bundled Noto Sans SC variable font.
+
+```sh
+python align_word.py --case portrait-stock --case landscape-stock --case small-stock   --local-docx local-worker.docx --output aligned.docx
+```
+
+Three separately authored regression slides exercise prose, an upright table and a skewed table. Set `SMARTPDF_PILOT_SYNTHETIC_SLIDES` to their local directory. The operator must already possess the checksum-pinned originals. The CLI rejects other input bytes. It deskews and segments source ink before recognition. Two Responses readings must agree on all non-space characters, including every digit. When their spacing differs, exactly one reading must match the source glyphs, measured with the pinned font. Native textboxes preserve editability. Source horizontal rules become line shapes.
+
+```sh
+python align_slide.py --live-synthetic --case zh-table-skew --output initial.pptx
+python align_slide.py --case zh-table-skew --presentation initial.pptx --rendered initial.pdf --output fitted.pptx
+python align_slide.py --case zh-table-skew --presentation fitted.pptx --rendered fitted.pdf
+```
+
+The PDF in each refinement or verification command is the actual Office-to-PDF rendering of the specified deck. Verify after every refinement. The PDF is supplied offline. Source verification and forward measurement use NumPy 2.3.5 and PyMuPDF 1.28.2. The operator trial has no consumer endpoint. Credit use requires the same lifetime ledger across all fixtures. Linux verification can replay the synthetic readings in a network-isolated worker without a credential.

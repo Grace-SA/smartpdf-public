@@ -5,6 +5,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+from ledger_specimens import LEDGERS, pilot_image
+
 SIZE = (768, 512)
 CASES = (
     "scan",
@@ -16,6 +18,7 @@ CASES = (
     "faint-bilingual",
     "skewed-ledger",
     "small-decimals",
+    *LEDGERS,
 )
 
 
@@ -34,6 +37,8 @@ def entry(kind, text, box, row=-1, col=-1, rowspan=1, colspan=1):
 def make_case(name):
     if name not in CASES:
         raise ValueError("Unknown synthetic fixture")
+    if name in LEDGERS:
+        return pilot_image(name, SIZE)
     image = Image.new("RGB", SIZE, "white")
     draw = ImageDraw.Draw(image)
     font = ImageFont.load_default(size=28)

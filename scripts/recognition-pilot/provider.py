@@ -12,6 +12,7 @@ import subprocess
 import time
 
 from specimens import CASES, make_case, png
+from slide_panels import PANELS, panel
 
 # Integer tenths of a US dollar per million tokens at Standard pricing.
 RATES = {
@@ -105,7 +106,7 @@ def post(endpoint, payload, key):
 
 
 def payload(model, fixture):
-    image, _ = make_case(fixture)
+    image, _ = panel(fixture) if fixture in PANELS else make_case(fixture)
     crop = (32, 88, 724, 370)
     parts = [{"type": "input_text", "text": INSTRUCTION + " Crop box: " + str(crop)}]
     for part in (image, image.crop(crop)):
@@ -144,7 +145,7 @@ def reserve(db, model, fixture):
 
 
 def run_trial(model, fixture, db, key, transport=post):
-    if model not in RATES or fixture not in CASES:
+    if model not in RATES or (fixture not in CASES and fixture not in PANELS):
         raise ValueError("Unapproved pilot model or fixture")
     if transport is post:
         cutoff = datetime.fromisoformat(os.environ["SMARTPDF_PILOT_EXPIRES_UTC"])
