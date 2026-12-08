@@ -914,23 +914,38 @@ def convert_pages(source, output, selected, count, layout, ocr, recognition=None
 
                 found = [recover_header_unit(t, page, table_from_pdf) for t in found]
             if pilot_enabled and index not in forms:
-                from ai_recognition import row_count_conflict
+                from ai_recognition import source_conflict, relative_region
 
-                if (
-                    image_only
-                    or not found
-                    or row_count_conflict(page, found, visible_box(page))
-                ):
+                view = visible_box(page)
+
+                def verified(region=None):
                     if not recognition:
                         raise ConversionError(
                             f"Page {index + 1} needs review. Local parsing could not verify the table structure."
                         )
                     try:
-                        found = [recognition.read(index + 1)]
+                        return recognition.read(index + 1, region)
                     except (OSError, ValueError, KeyError, TypeError, OverflowError):
                         raise ConversionError(
                             f"Page {index + 1} needs review. Its table could not be independently verified."
                         )
+
+                if image_only:
+                    found = [verified()]
+                else:
+                    for pos, candidate in enumerate(found):
+                        if source_conflict(page, candidate, view):
+                            if not recognition or not recognition.matches_source(
+                                source, index + 1
+                            ):
+                                raise ConversionError(
+                                    f"Page {index+1} needs review. Its original table position could not be verified locally."
+                                )
+                            box = candidate["bbox"]
+                            found[pos] = dict(
+                                verified(relative_region(box, view)), bbox=box
+                            )
+                if any(t["method"] == "verified-ai" for t in found):
                     warnings.append(
                         f"Page {index + 1} was recognized with OpenAI and independently checked."
                     )
@@ -942,9 +957,7 @@ def convert_pages(source, output, selected, count, layout, ocr, recognition=None
 
             context = (
                 page_context(page, found)
-                if not page.rotation
-                and not image_only
-                and all(t["method"] != "verified-ai" for t in found)
+                if not page.rotation and not image_only
                 else ""
             )
             if context:

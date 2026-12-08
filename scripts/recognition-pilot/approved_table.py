@@ -6,7 +6,7 @@ from provider import closed, INT
 from specimens import png
 
 
-def native_page(path, page_number):
+def native_page(path, page_number, region=None):
     import pymupdf
 
     document = (
@@ -20,6 +20,23 @@ def native_page(path, page_number):
         page = doc[page_number - 1]
         if page.rotation or page.rect.width * page.rect.height > 2_000_000:
             raise ValueError("Unsupported page")
+        if region is not None:
+            if (
+                len(region) != 4
+                or any(type(v) not in (float, int) for v in region)
+                or not (
+                    0 <= region[0] < region[2] <= 1 and 0 <= region[1] < region[3] <= 1
+                )
+            ):
+                raise ValueError("Invalid approved region")
+            box = page.cropbox
+            clip = pymupdf.Rect(
+                box.x0 + region[0] * box.width,
+                box.y0 + region[1] * box.height,
+                box.x0 + region[2] * box.width,
+                box.y0 + region[3] * box.height,
+            )
+            page.set_cropbox(clip)
         words = list(page.get_text("words", clip=page.rect))
         words.sort(key=lambda v: (round((v[1] + v[3]) / 2), v[0]))
         bands = []

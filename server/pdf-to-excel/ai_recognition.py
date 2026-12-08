@@ -1,5 +1,6 @@
 """Contact the operator's local approval broker only for a consented conversion."""
 
+from collections import Counter
 import hashlib
 import json
 import math
@@ -58,12 +59,42 @@ class ApprovedRecognition:
         self.endpoint = os.getenv("PDF_EXCEL_AI_SOCKET", "")
         if not Path(self.endpoint).is_absolute():
             raise ValueError("Recognition is unavailable")
-        self.digest = hashlib.sha256(Path(source).read_bytes()).hexdigest()
+        self.source = Path(source)
+        self.digest = hashlib.sha256(self.source.read_bytes()).hexdigest()
 
-    def read(self, page):
+    def matches_source(self, path, page):
+        if Path(path) == self.source:
+            return True
+        # Preparation may rewrite fonts or rotate other selected pages. Only
+        # reuse coordinates when this complete displayed page is identical.
+        import pypdfium2 as pdfium
+        from contextlib import closing
+
+        def fingerprint(pdf):
+            with closing(pdfium.PdfDocument(pdf)) as document, closing(
+                document[page - 1]
+            ) as pg:
+                width, height = pg.get_size()
+                if not (0 < width * height <= 2_000_000):
+                    return None
+                with closing(pg.render(scale=2)) as bmp:
+                    return (
+                        pg.get_bbox(),
+                        pg.get_rotation(),
+                        bmp.width,
+                        bmp.height,
+                        hashlib.sha256(bmp.buffer).digest(),
+                    )
+
+        original = fingerprint(self.source)
+        return original is not None and original == fingerprint(path)
+
+    def read(self, page, region=None):
         # The operator registers public source files independently. An upload
         # path or bytes in this request would bypass that privacy boundary.
         query = dict(source=self.digest, page=page, consent=True)
+        if region is not None:
+            query["region"] = region
         with socket.socket(socket.AF_UNIX) as sock:
             sock.settimeout(150)
             sock.connect(self.endpoint)
@@ -76,17 +107,55 @@ class ApprovedRecognition:
         if (
             reply.get("source") != self.digest
             or reply.get("page") != page
+            or reply.get("region") != region
             or reply.get("verified") is not True
         ):
             raise ValueError("Independent verification required")
         return validate_table(reply["table"])
 
 
-def row_count_conflict(page, found, view):
-    """A proposed nonempty row per line cannot exceed all visible printed lines."""
-    if len(found) != 1 or page.rotation:
+def source_conflict(page, table, view):
+    """Detect digits absent from a candidate or too many populated rows."""
+    if page.rotation:
         return False
-    words = page.crop(tuple(view)).extract_words()
+    # Compare digit inventories only inside complete source regions. Digits
+    # crossing a proposed boundary leave the comparison indeterminate.
+    box = table.get("bbox")
+    if (
+        not box
+        or box[0] < view[0]
+        or box[1] < view[1]
+        or box[2] > view[2]
+        or box[3] > view[3]
+    ):
+        return False
+    left, top, right, bottom = box
+    printed = []
+    for char in page.chars:
+        digits = [v for v in char["text"] if v.isdecimal()]
+        if (
+            not digits
+            or char["x0"] >= right
+            or char["x1"] <= left
+            or char["top"] >= bottom
+            or char["bottom"] <= top
+        ):
+            continue
+        if (
+            char["x0"] < left
+            or char["x1"] > right
+            or char["top"] < top
+            or char["bottom"] > bottom
+        ):
+            break
+        printed.extend(digits)
+    else:
+        extracted = Counter(
+            v for c in table["cells"] for v in c["text"] if v.isdecimal()
+        )
+        if printed and Counter(printed) != extracted:
+            return True
+    words = page.crop(tuple(box)).extract_words()
     if not words:
         return False
     bands = []
@@ -94,7 +163,16 @@ def row_count_conflict(page, found, view):
         middle = (word["top"] + word["bottom"]) / 2
         if not bands or middle - bands[-1] > 1.5:
             bands.append(middle)
-    table = found[0]
     populated = {c["r"] for c in table["cells"] if c["text"].strip()}
     # Extra empty rows can also be intentional. Escalate only nonempty rows.
     return len(populated) > len(bands)
+
+
+def relative_region(box, view):
+    width, height = view[2] - view[0], view[3] - view[1]
+    return [
+        (box[0] - view[0]) / width,
+        (box[1] - view[1]) / height,
+        (box[2] - view[0]) / width,
+        (box[3] - view[1]) / height,
+    ]

@@ -25,8 +25,8 @@ from provider import project_key, run_request, ledger, STATE
 MODELS = ("gpt-6.2-sol", "gpt-6.2-astra")
 
 
-def recognize(source, page, case, record, active):
-    im, words, size = native_page(source, page)
+def recognize(source, page, case, record, active, region=None):
+    im, words, size = native_page(source, page, region)
     if words:
         tiles = [im]
     else:
@@ -111,7 +111,11 @@ def serve(endpoint, manifest, evidence):
                 self.connection.settimeout(150)
                 q = json.loads(self.rfile.readline(1025))
                 if (
-                    set(q) != {"source", "page", "consent"}
+                    set(q)
+                    not in (
+                        {"source", "page", "consent"},
+                        {"source", "page", "consent", "region"},
+                    )
                     or q["consent"] is not True
                     or type(q["page"]) is not int
                 ):
@@ -142,8 +146,11 @@ def serve(endpoint, manifest, evidence):
                         return bool(self.connection.recv(1, socket.MSG_PEEK))
                     return True
 
-                table = recognize(data, page, sha, record, active)
-                reply = dict(source=sha, page=page, verified=True, table=table)
+                region = q.get("region")
+                table = recognize(data, page, sha, record, active, region)
+                reply = dict(
+                    source=sha, page=page, region=region, verified=True, table=table
+                )
             except Exception as exc:
                 # No document content or provider replies in service logs.
                 print("Recognition needs review:", type(exc).__name__, flush=True)
