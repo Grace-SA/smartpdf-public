@@ -1,0 +1,26 @@
+# Offline-first recognition pilot
+
+This operator CLI evaluates original synthetic page images and detail crops against authored references. It has no web endpoint or arbitrary file argument. The application workers do not import it. Live comparisons use a dedicated project key and the OpenAI Responses endpoint. Each Office file is built locally.
+
+Use Python 3.12 with Pillow 13.0.0, python-docx 1.2.0, openpyxl 3.1.5, python-pptx 1.0.2, pypdfium2 5.15.2 and reportlab 5.1.3. Local OCR uses Tesseract and its English language data. The Chinese fixtures use the repository's licensed Noto Sans SC. Run commands from this directory.
+
+```sh
+python -m unittest -v
+python evaluate.py --case chinese-table
+python evaluate.py --local --case chinese-table
+```
+
+The first evaluation uses the reference objects to exercise the exporter. The local trial runs Tesseract or requests structural review. For an authorized live trial, configure the SmartPDF project credential with the macOS login Keychain item `smartpdf-openai-pilot` and account `SmartPDF`, or inject `SMARTPDF_OPENAI_API_KEY` into the evaluation process. Set `SMARTPDF_PILOT_EXPIRES_UTC` to the operator's approved expiry with an explicit timezone. Run the commands below with the same OS account and persistent state directory throughout the trial.
+
+```sh
+python evaluate.py --live-synthetic --model gpt-6-luna --case chinese-table
+python evaluate.py --rescore --model gpt-6-luna --case chinese-table
+```
+
+The live path tries local recognition first. Use `--compare-all` for paired measurements of the same synthetic fixture across models, including one already recognized locally. Each model, protocol and fixture has one billable attempt. A SQLite transaction reserves the maximum allowed charge before transmission. An interrupted or unaccounted attempt retains its reservation. The process caps the trial at USD 8 across runs. Preserve the ledger under `~/.local/state/smartpdf-recognition-pilot`. A separate key limit controls other processes using the project credential. No automatic retries, model substitutions, background mode, external tools or uploads through the Files endpoint are used.
+
+The payload contains two inline PNG images. Two input-count measurements isolate the token difference attributable to those images. The metrics report the charged input and output tokens returned by Responses, any separately reported reasoning tokens, the image count difference, elapsed time and the Standard-price estimate. Reasoning tokens are part of output. Missing usage breakdowns remain unknown. The local cost estimate conservatively prices all input at the uncached rate. Confirm final billing on the project's usage statement. The official API documents [token counting](https://developers.openai.com/api/docs/guides/token-counting) and [pricing](https://developers.openai.com/api/docs/pricing).
+
+A completed response must match all reference objects in order, literal text, row and column ownership, spans, and the four ink bounds within eight pixels on a 768 × 512 image. Numeric strings are independently reread from original pixel crops before export. An uncertain result, missing object or mismatched value fails the page. The evaluator reopens the files. Excel preserves literal identifiers and signed amounts. Word uses paragraphs and real table cells. PowerPoint uses a native table when its pixel grid and cell geometry agree, and positioned editable textboxes otherwise. Shapes and cell merges are checked after reopening. The fixture metrics cover these cases only.
+
+All nine fixtures are synthetic. Six were used for protocol development. The faint bilingual table, skewed ledger and small-decimal table were evaluated after freezing the second prompt. Consumer documents require a separate, explicit cloud opt-in and a local-only path. The API request uses `store=false`; default abuse-monitoring retention may still apply. [OpenAI data controls](https://developers.openai.com/api/docs/guides/your-data)
