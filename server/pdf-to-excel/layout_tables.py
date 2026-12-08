@@ -145,6 +145,12 @@ def source_cell_text(text, box, page):
         and view[0] <= (c["x0"] + c["x1"]) / 2 <= view[2]
         and view[1] <= (c["top"] + c["bottom"]) / 2 <= view[3]
     ]
+    if "Þ" in text or "ß" in text:
+        from source_phrases import restore_macroman_ligatures
+
+        recovered = restore_macroman_ligatures(text, chars)
+        if recovered is not None:
+            return recovered
     original = extract_text(chars, x_tolerance=2, y_tolerance=3) if chars else ""
 
     def canonical(value):

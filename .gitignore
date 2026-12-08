@@ -60,6 +60,7 @@ private-samples/
 /docs/*
 !/docs/pdf-to-ppt-stirling-only.md
 !/docs/requirements-v1.1.md
+!/docs/office-quality-recovery.md
 !/docs/dependency-licenses.json
 !/docs/repository-workflow.md
 !/docs/m9-report.md

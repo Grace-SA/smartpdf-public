@@ -28,6 +28,38 @@ def join_attested_compounds(table, page):
         cell["text"] = _WRAPPED_COMPOUND.sub(join, cell["text"])
 
 
+def restore_macroman_ligatures(text, chars):
+    """Recover fi/fl only when the cell's native glyphs explain the complete prediction."""
+    if not chars or len(chars) > 4096 or not any(c in text for c in "Þß"):
+        return None
+    ligatures = [ch for ch in chars if ch["text"] in ("ﬁ", "ﬂ")]
+    if not 1 <= len(ligatures) <= 64:
+        return None
+    from pdfplumber.utils import extract_text
+
+    def source_text(glyphs):
+        return extract_text(glyphs, x_tolerance=2, y_tolerance=3, expand_ligatures=False)
+
+    source = source_text(chars)
+    # MacRoman DE/DF mean fi/fl. A WinAnsi decoding instead yields thorn/sharp s.
+    mistaken = source.translate(str.maketrans({"ﬁ": "Þ", "ﬂ": "ß"}))
+    if " ".join(mistaken.split()) != " ".join(text.split()):
+        return None
+
+    def inside_ligature(blank):
+        return blank["text"] == " " and any(
+            g["x0"] <= blank["x0"] < blank["x1"] <= g["x1"]
+            and abs(blank["top"] - g["top"]) < 0.1
+            and abs(blank["bottom"] - g["bottom"]) < 0.1
+            and blank.get("upright") and g.get("upright")
+            for g in ligatures
+        )
+
+    visible = [ch for ch in chars if not inside_ligature(ch)]
+    value = source_text(visible).replace("ﬁ", "fi").replace("ﬂ", "fl")
+    return value if "\n" in text else value.replace("\n", " ")
+
+
 def restore_line_order(text, original, chars):
     """Recover visual line order only for an exact permutation of complete lines."""
     from itertools import permutations
