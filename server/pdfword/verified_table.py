@@ -18,7 +18,7 @@ def element(tag, **attributes):
 
 
 def write_verified_table(
-    page_width, page_height, xs, ys, cells, border_pt, destination
+    page_width, page_height, xs, ys, cells, border_pt, destination, *, heading=None, footer=None
 ):
     """Coordinates are points from the top left of a single source page.
 
@@ -48,6 +48,30 @@ def write_verified_table(
     section.header_distance = section.footer_distance = Pt(0)
     section.top_margin, section.left_margin = Pt(ys[0]), Pt(xs[0])
     section.bottom_margin = section.right_margin = Pt(0)
+    if heading or footer:
+        section.left_margin = Pt(0)
+
+    def context_line(line, previous_bottom):
+        paragraph = doc.add_paragraph()
+        fmt = paragraph.paragraph_format
+        fmt.left_indent = Pt(line["x"])
+        size = line["size"]
+        fmt.line_spacing = Pt(size * 1.2)
+        fmt.space_before = Pt(max(0, line["baseline"] - size * 0.97 - previous_bottom))
+        fmt.space_after = Pt(0)
+        fmt.keep_with_next = fmt.widow_control = False
+        run = paragraph.add_run(line["text"])
+        run.font.name, run.font.size = line["family"], Pt(size)
+        run.bold, run.italic = line["bold"], line.get("italic", False)
+        return paragraph
+
+    if heading:
+        section.top_margin = Pt(0)
+        paragraph = context_line(heading, 0)
+        gap = ys[0] - heading["baseline"] - heading["size"] * 0.23
+        if gap < 0:
+            raise Rejected("The heading overlaps the printed grid.")
+        paragraph.paragraph_format.space_after = Pt(gap)
     table = doc.add_table(rows, columns)
     table.autofit = False
     for j, column in enumerate(table.columns):
@@ -63,7 +87,7 @@ def write_verified_table(
     properties.append(borders)
     # Word uses the first cell's text inset when positioning a left-aligned table.
     properties.append(
-        element("tblInd", w=round((cells[0]["x"] - xs[0]) * 20), type="dxa")
+        element("tblInd", w=round((cells[0]["x"] - section.left_margin.pt) * 20), type="dxa")
     )
     for i, row in enumerate(table.rows):
         row.height, row.height_rule = Pt(ys[i + 1] - ys[i]), WD_ROW_HEIGHT_RULE.EXACTLY
@@ -96,7 +120,9 @@ def write_verified_table(
                 Pt(size),
                 data["bold"],
             )
-    mark(table.cell(0, 0).paragraphs[0], 0)
+    if footer:
+        context_line(footer, ys[-1])
+    mark(doc.paragraphs[0] if heading else table.cell(0, 0).paragraphs[0], 0)
     # Microsoft Word materializes this final paragraph on save.
     end = doc.add_paragraph().paragraph_format
     end.space_after, end.line_spacing = Pt(0), Pt(1)

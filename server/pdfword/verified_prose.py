@@ -4,6 +4,7 @@ from contextlib import closing
 from collections import defaultdict
 from pathlib import Path
 import re
+import os
 import sys
 
 import pdfplumber
@@ -35,6 +36,14 @@ def font_style(c, stroke_bands=()):
         family = "Times New Roman"
     elif any(n in name for n in ("courier", "liberationmono")):
         family = "Courier New"
+    elif name == "symbolmt" and c["text"] in {"•", "−"}:
+        # Word's legacy Symbol face maps typed text through a private encoding.
+        # Preserve the verified Unicode glyph in a Unicode-capable Office face.
+        family = "Times New Roman"
+    elif name in ("tahoma", "tahoma-bold"):
+        family = "Tahoma"
+    elif name in ("calibri", "calibri-bold", "calibri-italic", "calibri-bolditalic"):
+        family = "Calibri"
     elif name in ("simsun", "simsun-regular"):
         family = "SimSun"
     else:
@@ -74,6 +83,29 @@ def uniform_tracking(gaps):
     return units
 
 
+def check_text_resources(container, seen_fonts, depth=0, visited=None):
+    if depth > 12:
+        raise NeedsReview("The document contains deeply nested resources.")
+    if visited is None:
+        visited = set()
+    if id(container) in visited:
+        return
+    visited.add(id(container))
+    resources = container.get("/Resources")
+    if not resources:
+        raise NeedsReview("Inherited form resources require separate verification.")
+    resources = resources.get_object()
+    if resources.get("/Font"):
+        check_page_fonts(container, seen_fonts, identity_reference=os.environ.get("PDFWORD_REFERENCE_GLYPHS"))
+    external = resources.get("/XObject")
+    if external:
+        for reference in external.get_object().values():
+            child = reference.get_object()
+            if child.get("/Subtype") != "/Form" or any(key in child for key in ("/OC", "/Group", "/SMask")):
+                raise NeedsReview("Non-text artwork or transparency needs review.")
+            check_text_resources(child, seen_fonts, depth + 1, visited)
+
+
 def source_pages(path):
     reader = PdfReader(path, strict=True)
     if reader.is_encrypted or not 1 <= len(reader.pages) <= 200:
@@ -91,8 +123,12 @@ def source_pages(path):
             ref = reader.pages[i]
             if ref.get("/Annots") or ref.get("/AA"):
                 raise NeedsReview("The page contains annotations or actions.")
-            check_page_fonts(ref, seen)
             with closing(original[i]) as native:
+                forms = any(obj.type == pdfium.raw.FPDF_PAGEOBJ_FORM for obj in native.get_objects())
+                if forms:
+                    check_text_resources(ref, seen)
+                else:
+                    check_page_fonts(ref, seen, identity_reference=os.environ.get("PDFWORD_REFERENCE_GLYPHS"))
                 if (
                     native.get_rotation()
                     or not all(72 <= x <= 1584 for x in native.get_size())
@@ -103,7 +139,7 @@ def source_pages(path):
                         )
                     )
                     or any(
-                        o.type != pdfium.raw.FPDF_PAGEOBJ_TEXT
+                        o.type not in (pdfium.raw.FPDF_PAGEOBJ_TEXT, pdfium.raw.FPDF_PAGEOBJ_FORM)
                         for o in native.get_objects()
                     )
                 ):
@@ -112,10 +148,10 @@ def source_pages(path):
                     )
                 if not 0 < len(page.chars) <= 25000:
                     raise NeedsReview("No supported amount of visible text was found.")
-                visible_print(native)
+                visible_print(native, text_forms=forms)
                 stroke_bands = []
                 for obj in native.get_objects():
-                    if pdfium.raw.FPDFTextObj_GetTextRenderMode(obj) == 2:
+                    if obj.type == pdfium.raw.FPDF_PAGEOBJ_TEXT and pdfium.raw.FPDFTextObj_GetTextRenderMode(obj) == 2:
                         left, _, right, _ = obj.get_bounds()
                         stroke_bands.append((left, right, obj.get_matrix().f))
                 with closing(native.get_textpage()) as tp:
@@ -131,6 +167,7 @@ def source_pages(path):
                 if max(baselines) - min(baselines) > 0.75:
                     raise NeedsReview("The line has multiple baselines.")
                 runs = []
+                tabs = []
                 gaps = []
                 prev = None
                 for c in chars:
@@ -146,9 +183,16 @@ def source_pages(path):
                         gap = c["x0"] - prev["x1"]
                         if prev["text"].strip() and c["text"].strip() and gap <= style[1] * 0.20:
                             gaps.append(gap)
-                        if gap > max(10, style[1] * 1.15):
-                            raise NeedsReview("The line has separate columns.")
-                        if gap > style[1] * 0.20 and not (
+                        bullet_gap = prev["text"] in {"•", "◦"} and gap > style[1] * 0.55
+                        if bullet_gap or gap > max(10, style[1] * 1.15):
+                            prefix = "".join(run[0] for run in runs).strip()
+                            if tabs or not re.fullmatch(r"(?:[A-Za-z]|[0-9]{1,3})[.)]|[•◦]", prefix):
+                                raise NeedsReview("The line has separate columns.")
+                            # A measured tab keeps the list label aligned with the
+                            # original heading without guessing a number of spaces.
+                            tabs.append(c["x0"])
+                            runs[-1][0] += "\t"
+                        elif gap > style[1] * 0.20 and not (
                             prev["text"].isspace() or c["text"].isspace()
                         ):
                             marks = [
@@ -169,12 +213,13 @@ def source_pages(path):
                     runs[-1][0] += c["text"]
                     prev = c
                 text = "".join(r[0] for r in runs)
-                if re.sub(r" +", " ", text) != line["text"]:
+                if re.sub(r"[ \t]+", " ", text) != line["text"]:
                     raise NeedsReview("Readers disagree on words or spacing.")
                 lines.append(
                     dict(
                         text=text,
                         runs=runs,
+                        tabs=tabs,
                         x=line["x0"],
                         right=line["x1"],
                         tracking=uniform_tracking(gaps) if len(runs) == 1 else 0,
@@ -227,6 +272,7 @@ def write_prose(pages, destination):
             spacing = min(measure * 1.2, advance)
             continuation = (
                 previous is not None
+                and not line.get("tabs") and not previous.get("tabs")
                 and abs(previous["x"] - line["x"]) < 1
                 and previous["runs"][-1][1] == line["runs"][0][1]
                 and abs(advance - paragraph_spacing) <= 0.05
@@ -241,6 +287,8 @@ def write_prose(pages, destination):
                 fmt.keep_with_next = False
                 fmt.keep_together = False
                 fmt.left_indent = Pt(line["x"])
+                for stop in line.get("tabs", []):
+                    fmt.tab_stops.add_tab_stop(Pt(stop))
                 paragraph_spacing = round(spacing * 20) / 20
                 fmt.line_spacing = Pt(paragraph_spacing)
                 fmt.space_before = Pt(max(0, advance - paragraph_spacing))

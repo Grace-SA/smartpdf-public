@@ -92,7 +92,7 @@ def procedural_name(font):
     )
 
 
-def check_font(font):
+def check_font(font, *, identity_reference=None):
     kind = font.get("/Subtype")
     enc = font.get("/Encoding")
     descendant = kind == "/Type0" and enc == "/Identity-H"
@@ -158,6 +158,19 @@ def check_font(font):
         if descendant:
             if actual.get("/CIDToGIDMap", "/Identity") != "/Identity":
                 raise FontEvidenceError("The embedded font uses a separate glyph map.")
+            if "cmap" not in tt and identity_reference:
+                # Some PDF producers retain original glyph IDs but omit the
+                # Unicode cmap. Compare the actual drawn outlines to an
+                # independently indexed font for every declared character.
+                face = re.sub(r"^[A-Z]{6}\+", "", str(actual["/BaseFont"]).lstrip("/"))
+                trusted = signature_index(identity_reference).get(face, {})
+                glyphs = tt.getGlyphOrder()
+                if trusted and all(
+                    code < len(glyphs) and trusted.get(str(ord(ch))) == glyph_signature(tt, glyphs[code])
+                    for code, ch in literal.items()
+                ):
+                    return
+                raise FontEvidenceError("Printed glyphs disagree with the verified font.")
             cmap = tt.getBestCmap() or {}
             if any(
                 ord(ch) not in cmap or tt.getGlyphID(cmap[ord(ch)]) != code
@@ -201,7 +214,7 @@ def check_font(font):
                     )
 
 
-def check_page_fonts(page, seen):
+def check_page_fonts(page, seen, *, identity_reference=None):
     resources = page.get("/Resources", {}).get_object()
     fonts = resources.get("/Font")
     if not fonts:
@@ -211,7 +224,7 @@ def check_page_fonts(page, seen):
         if ident is not None and ident in seen:
             continue
         try:
-            check_font(ref.get_object())
+            check_font(ref.get_object(), identity_reference=identity_reference)
         except (
             TTLibError,
             KeyError,

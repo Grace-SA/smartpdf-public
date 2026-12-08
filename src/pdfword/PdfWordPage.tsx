@@ -31,6 +31,7 @@ type Service = {
     ocr?: boolean;
     stirlingNative?: boolean;
     nativeTables?: boolean;
+    cloudRecognition?: boolean;
   };
 };
 const mime = "application/pdf";
@@ -59,10 +60,17 @@ const pause = (signal: AbortSignal) =>
     else signal.addEventListener("abort", abort, { once: true });
   });
 
+function isAiReviewCopy(warnings: readonly string[] = []) {
+  return warnings.some((message) =>
+    message.startsWith("AI transcription review copy."),
+  );
+}
+
 export function PdfWordPage() {
   const [service, setService] = useState<Service>();
   const [file, setFile] = useState<File>();
   const [checked, setChecked] = useState(false);
+  const [cloud, setCloud] = useState(false);
   const [checking, setChecking] = useState(false);
   const [job, setJob] = useState<Job>();
   const notes = reviewNotes(job?.warnings);
@@ -147,6 +155,7 @@ export function PdfWordPage() {
     checker.current?.abort();
     setFile(undefined);
     setChecked(false);
+    setCloud(false);
     setError("");
     setChecking(false);
     const next = files[0]!;
@@ -223,6 +232,7 @@ export function PdfWordPage() {
         setJob(undefined);
         setFile(undefined);
         setChecked(false);
+        setCloud(false);
       }
       return true;
     } catch {
@@ -259,6 +269,12 @@ export function PdfWordPage() {
     try {
       const pending = request<Job>("/api/pdfword/jobs", {
         method: "POST",
+        ...(service?.capabilities?.cloudRecognition && cloud
+          ? {
+              body: JSON.stringify({ cloudRecognition: true }),
+              headers: { "Content-Type": "application/json" },
+            }
+          : {}),
       });
       creating.current = pending;
       const created = await pending;
@@ -335,7 +351,10 @@ export function PdfWordPage() {
           if (abort.signal.aborted || !mounted.current) return;
           const pdf = new File(
             [bytes],
-            input.name.replace(/\.pdf$/i, ".docx"),
+            input.name.replace(
+              /\.pdf$/i,
+              isAiReviewCopy(next.warnings) ? "-review.docx" : ".docx",
+            ),
             { type: outputMime },
           );
           setResult(pdf);
@@ -507,7 +526,21 @@ export function PdfWordPage() {
               <p>
                 Your PDF is uploaded only when you choose Upload and convert.
               </p>
+              {file && service?.capabilities?.cloudRecognition && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={cloud}
+                    disabled={busy || !!job?.id}
+                    onChange={(event) => setCloud(event.target.checked)}
+                  />
+                  Allow OpenAI to read difficult pages in this file. Only when
+                  local conversion needs help, images of those pages may be sent
+                  to OpenAI.
+                </label>
+              )}
               {service?.capabilities?.reconstruction &&
+                !service.capabilities.cloudRecognition &&
                 !service.capabilities.ocr && (
                   <p>Scanned PDFs are unavailable on this server.</p>
                 )}
@@ -519,6 +552,14 @@ export function PdfWordPage() {
                     ? `Temporary files expire within ${service.retentionMinutes} minutes; you can delete them sooner.`
                     : "Processing details will be available when connected."}
                 </p>
+                {service?.capabilities?.cloudRecognition && (
+                  <p>
+                    Each new file starts with OpenAI recognition off. If you opt
+                    in, SmartPDF sends cropped images of difficult text to
+                    OpenAI. SmartPDF’s deletion period applies to files on this
+                    server.
+                  </p>
+                )}
               </details>
             </div>
           )}
@@ -542,7 +583,9 @@ export function PdfWordPage() {
           {result && (
             <div className="word-result">
               <h2 tabIndex={-1} ref={complete}>
-                Conversion complete
+                {isAiReviewCopy(job?.warnings)
+                  ? "AI transcription ready for review"
+                  : "Conversion complete"}
               </h2>
               <p className="word-filename">{result.name}</p>
               <p>
@@ -550,9 +593,17 @@ export function PdfWordPage() {
               </p>
               <div className="word-actions">
                 <a className="word-download" href={url} download={result.name}>
-                  Download Word
+                  {isAiReviewCopy(job?.warnings)
+                    ? "Download Word review copy"
+                    : "Download Word"}
                 </a>
               </div>
+              {isAiReviewCopy(job?.warnings) && (
+                <p>
+                  Compare names, numbers, formatting and tables with the
+                  original PDF before using this copy.
+                </p>
+              )}
               {notes.usedOcr && (
                 <p className="limits">
                   Scanned text recognized. Check names and numbers.
@@ -605,9 +656,11 @@ export function PdfWordPage() {
           <details className="input-support">
             <summary>Supported PDFs</summary>
             <p>
-              {service?.capabilities?.reconstruction
-                ? "Text PDFs and supported scans can produce editable paragraphs and tables. Pictures and formulas may be retained as images. Complex layouts, handwriting and poor scans need review. Check names, numbers, table cells and reading order before sharing. Password-protected and interactive PDFs must be unlocked or flattened first."
-                : "Simple text PDFs with one column. The result contains editable text, with page sizes retained; exact fonts and line wrapping may change. Scans, tables, columns, pictures, passwords, annotations and interactive content are not supported yet. Unsupported files are refused in full. Check the Word document before sharing."}
+              {service?.capabilities?.cloudRecognition
+                ? "Selectable text and ruled tables can produce editable Word paragraphs and cells. For clear printed scans, you can allow OpenAI recognition and download a review copy. Unclear text, multi-column layouts and illustrations may need manual review."
+                : service?.capabilities?.reconstruction
+                  ? "Text PDFs and supported scans can produce editable paragraphs and tables. Pictures and formulas may be retained as images. Complex layouts, handwriting and poor scans need review. Check names, numbers, table cells and reading order before sharing. Password-protected and interactive PDFs must be unlocked or flattened first."
+                  : "Simple text PDFs with one column. The result contains editable text, with page sizes retained; exact fonts and line wrapping may change. Scans, tables, columns, pictures, passwords, annotations and interactive content are not supported yet. Unsupported files are refused in full. Check the Word document before sharing."}
             </p>
           </details>
         </section>
@@ -622,7 +675,9 @@ export function PdfWordPage() {
                   ],
                   [
                     "Which PDFs are supported?",
-                    "Text, tables, pictures and supported scanned pages, up to 30 MiB and 200 pages. OCR availability depends on this server. Complex or unclear pages can require review or exceed processing limits.",
+                    service.capabilities.cloudRecognition
+                      ? "Selectable text, supported tables and clear printed scans, up to 30 MiB and 200 pages. Scans require your consent for OpenAI recognition. Complex or unclear pages may need manual review."
+                      : "Text, tables, pictures and supported scanned pages, up to 30 MiB and 200 pages. OCR availability depends on this server. Complex or unclear pages can require review or exceed processing limits.",
                   ],
                   [
                     "Will the Word layout match exactly?",

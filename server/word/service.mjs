@@ -22,7 +22,7 @@ const terminal = new Set(["succeeded", "failed", "cancelled", "expired"]);
 // Leave a minute for the 30-second cleanup sweep inside the one-hour promise.
 const ttl = 59 * 60 * 1000;
 const runner = fileURLToPath(new URL("./runner.py", import.meta.url));
-async function outputOptions(req) {
+async function outputOptions(req, allowRecognition) {
   const chunks = [];
   let size = 0;
   const timeout = setTimeout(() => req.destroy(), 5000);
@@ -35,6 +35,20 @@ async function outputOptions(req) {
     const value = size
       ? JSON.parse(Buffer.concat(chunks).toString("utf8"))
       : {};
+    if (
+      allowRecognition &&
+      value &&
+      typeof value === "object" &&
+      !Array.isArray(value)
+    ) {
+      if (Object.keys(value).length === 0) return { cloudRecognition: false };
+      if (
+        Object.keys(value).length === 1 &&
+        typeof value.cloudRecognition === "boolean"
+      )
+        return { cloudRecognition: value.cloudRecognition };
+      throw Error("options");
+    }
     const view =
       value?.revisionView === undefined ? "unchanged" : value.revisionView;
     const omit = value?.omitComments === undefined ? false : value.omitComments;
@@ -625,9 +639,12 @@ export async function createWordService(options = {}) {
       if (url.pathname === "/api/word/jobs" && req.method === "POST") {
         let settings;
         try {
-          settings = await outputOptions(req);
+          const allowRecognition =
+            pdfword && options.capabilities?.cloudRecognition === true;
+          settings = await outputOptions(req, allowRecognition);
           if (
             (ppt || pdfword) &&
+            !allowRecognition &&
             (settings.revisionView !== "unchanged" ||
               settings.omitComments ||
               settings.useAvailableFonts !== undefined)
@@ -666,7 +683,10 @@ export async function createWordService(options = {}) {
           expiresAt: now() + 60000,
         };
         await mkdir(job.directory, { mode: 0o700 });
-        if (kind === "word")
+        if (
+          kind === "word" ||
+          (pdfword && settings.cloudRecognition !== undefined)
+        )
           await writeFile(
             path.join(job.directory, "options.json"),
             JSON.stringify(settings),

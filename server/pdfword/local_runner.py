@@ -51,12 +51,21 @@ def run(directory):
         budget = task_seconds(pages, policy)
         signal.alarm(budget)
         emit(state='checking', timeLimitSeconds=budget)
-        report = convert(
-            directory / "input.pdf",
-            directory / "output.docx",
-            cancel=cancel,
-            progress=lambda value: emit(**value),
-        )
+        try:
+            report = convert(
+                directory / "input.pdf",
+                directory / "output.docx",
+                cancel=cancel,
+                progress=lambda value: emit(**value),
+            )
+        except Rejected:
+            settings = directory / "options.json"
+            if (cancel.exists() or not os.environ.get("PDFWORD_AI_SOCKET")
+                    or not settings.exists()
+                    or json.loads(settings.read_text()).get("cloudRecognition") is not True):
+                raise
+            from scan_reader import convert_scan
+            report = convert_scan(directory / "input.pdf", directory / "output.docx", cancel)
         if cancel.exists():
             raise Rejected("Conversion cancelled.")
         (directory / "expected.json").write_text(json.dumps(report))

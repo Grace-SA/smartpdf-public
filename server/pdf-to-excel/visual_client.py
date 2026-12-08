@@ -16,7 +16,7 @@ class RecognitionUnavailable(ValueError):
     pass
 
 
-def read_image(mode, image, count=0):
+def read_image(mode, image, count=0, *, socket_path=None):
     raw = BytesIO()
     image.save(raw, format="PNG")
     if raw.tell() > 3_000_000:
@@ -25,7 +25,7 @@ def read_image(mode, image, count=0):
     try:
         with socket.socket(socket.AF_UNIX) as client:
             client.settimeout(105)
-            client.connect(os.environ["PDF_EXCEL_AI_SOCKET"])
+            client.connect(socket_path or os.environ["PDF_EXCEL_AI_SOCKET"])
             client.sendall(json.dumps(msg).encode() + b"\n")
             with client.makefile("rb") as stream:
                 reply = json.loads(stream.readline(750_001))

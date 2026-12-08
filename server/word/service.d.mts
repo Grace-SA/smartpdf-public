@@ -8,8 +8,9 @@ export type Task = {
   expiresAt: number;
   error?: string;
   options?: {
-    revisionView: "unchanged" | "final" | "original";
-    omitComments: boolean;
+    cloudRecognition?: boolean;
+    revisionView?: "unchanged" | "final" | "original";
+    omitComments?: boolean;
     useAvailableFonts?: boolean;
   };
 };

@@ -1,0 +1,2 @@
+-r requirements-v2.txt
+numpy==2.3.5

@@ -48,6 +48,7 @@ afterEach(async () => {
 async function setup(
   execute?: (job: Task) => Promise<void>,
   now?: () => number,
+  cloudRecognition = false,
 ) {
   const root = await mkdtemp(path.join(tmpdir(), "pdfword-synthetic-"));
   const origin = "http://127.0.0.1:4240";
@@ -55,6 +56,7 @@ async function setup(
     root,
     origin,
     now,
+    cloudRecognition,
     execute:
       execute ||
       (async (job: Task) => {
@@ -98,6 +100,38 @@ async function setup(
   }
   return { service, root, url, api, cookie, wait };
 }
+
+it("binds an explicit visual recognition choice to just one Word job", async () => {
+  vi.stubEnv("PDFWORD_LOCAL_V2", "1");
+  const api = await setup(undefined, undefined, true);
+  for (const [body, consent] of [
+    [JSON.stringify({ cloudRecognition: true }), true],
+    [JSON.stringify({}), false],
+  ] as const) {
+    const res = await api.api("/jobs", "POST", body);
+    expect(res.status).toBe(201);
+    const { id } = await res.json();
+    expect(api.service.jobs.get(id)?.options?.cloudRecognition).toBe(consent);
+    await api.api("/jobs/" + id, "DELETE");
+  }
+  for (const invalid of [
+    { cloudRecognition: "true" },
+    { cloudRecognition: true, extra: 1 },
+  ])
+    expect(
+      (await api.api("/jobs", "POST", JSON.stringify(invalid))).status,
+    ).toBe(400);
+  const disabled = await setup();
+  expect(
+    (
+      await disabled.api(
+        "/jobs",
+        "POST",
+        JSON.stringify({ cloudRecognition: true }),
+      )
+    ).status,
+  ).toBe(400);
+});
 
 it.each(["0", "1"])(
   "expires bounded queued work using the mode-specific window (%s)",

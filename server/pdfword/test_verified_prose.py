@@ -54,6 +54,17 @@ class VerifiedProseTests(unittest.TestCase):
             with ZipFile(dest) as archive:
                 self.assertFalse(any("thumbnail" in n for n in archive.namelist()))
 
+    def test_numbered_heading_retains_its_measured_tab_and_digits(self):
+        with self.document() as (canvas, pdf, dest):
+            canvas.setFont("Helvetica", 12)
+            canvas.drawString(32, 210, "2.")
+            canvas.drawString(72, 210, "Accounts 00041")
+            canvas.save()
+            convert(pdf, dest)
+            paragraph = Document(dest).paragraphs[0]
+            self.assertEqual(paragraph.text, "2.\tAccounts 00041")
+            self.assertAlmostEqual(paragraph.paragraph_format.tab_stops[0].position.pt, 72)
+
     def test_printed_tracking_spaces_and_tight_baseline_advance(self):
         with self.document() as (canvas, pdf, dest):
             lines = canvas.beginText(28, 220)

@@ -140,10 +140,13 @@ def ordinary_grid(page):
     return table, xs, ys
 
 
-def visible_print(native, *, detached_images=False):
+def visible_print(native, *, detached_images=False, text_forms=False):
     """Require each source character to contribute visible ink to the rendered page."""
     raw = pdfium.raw
     objects = list(native.get_objects())
+    if text_forms:
+        # The Word caller independently verifies each form resource and permits only text leaves.
+        objects = [obj for obj in objects if obj.type != raw.FPDF_PAGEOBJ_FORM]
     if detached_images:
         text_bounds = [o.get_bounds() for o in objects if o.type == raw.FPDF_PAGEOBJ_TEXT]
         for obj in objects:

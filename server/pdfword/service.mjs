@@ -28,6 +28,11 @@ export function createPdfWordService(options = {}) {
         : taskPolicy.legacyQueuedTaskSeconds),
     capabilities: {
       reconstruction,
+      cloudRecognition:
+        reconstruction &&
+        (Boolean(process.env.PDFWORD_AI_SOCKET) ||
+          (options.cloudRecognition === true &&
+            typeof options.execute === "function")),
       nativeTables: reconstruction && Boolean(process.env.PDFWORD_TABLE_PYTHON),
       reviewCandidate:
         reconstruction && process.env.PDFWORD_REVIEW_CANDIDATE === "1",

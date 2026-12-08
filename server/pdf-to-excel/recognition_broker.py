@@ -53,6 +53,18 @@ def body_for(model, message):
     ):
         schema = fields(dict(values=strings))
         prompt = f"Read all {message['count']} numbered cell crops in label order. Blue indices are labels. Read rotated text. Preserve exact printed digits, signs, names, punctuation and leading zeros. For an empty cell return an empty string. Use [unreadable] if unclear. Do not infer missing characters."
+    elif message["mode"] == "word-lines" and type(message["count"]) is int and 1 <= message["count"] <= 8:
+        styles = [f"{family}-{weight}" for family in ("serif", "sans", "mono")
+                  for weight in ("regular", "bold", "italic", "bolditalic")]
+        line = fields(dict(text=dict(type="string"), style=dict(type="string", enum=styles + ["mixed"])))
+        schema = fields(dict(uncertain=dict(type="boolean"), lines=dict(type="array", items=line)))
+        prompt = (
+            f"Read all {message['count']} numbered crops in label order. Blue labels are not content. "
+            "Transcribe the full printed line exactly. Preserve case, signs, digits, punctuation, URLs and accents. "
+            "Identify the typeface class and emphasis. Mark mixed styling as mixed. "
+            "Mark uncertain for obscured characters, multiple columns, pictures, missing content or illegible print. "
+            "Do not infer missing characters."
+        )
     elif message["mode"] == "rows":
         schema = fields(
             dict(
