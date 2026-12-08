@@ -142,3 +142,24 @@ class FallbackTests(unittest.TestCase):
                 with self.assertRaisesRegex(Rejected, "cancelled"):
                     ocr.recognize(page, 100, 100)
                 self.assertEqual(strong.call_count, 1)
+
+
+class GridRouteTests(unittest.TestCase):
+    def test_opt_in_uses_separate_raster_and_mixed_content_remains_on_strong_engine(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            ocr = OCR(folder, engine="tesseract-oxr")
+            ocr.python, ocr.model_root = "python", temp
+            raw, grid = folder / "full.png", folder / "grid.png"
+            verified = [{"kind": "table", "source": "verified-grid"}]
+            with patch("cpu_ocr.recognize", side_effect=Rejected("uncertain")), \
+                 patch.object(ocr, "_verified_grid", return_value=verified) as reader, \
+                 patch.object(ocr, "_recognize", return_value=[{"kind": "paragraph"}]) as strong:
+                self.assertEqual(ocr.recognize(raw, 400, 600, grid_image=grid), verified)
+                self.assertEqual(reader.call_args.args[:3], (grid, 400, 600))
+                self.assertEqual(ocr.last_engine, "verified-grid")
+                self.assertFalse(strong.called)
+                self.assertEqual(ocr.recognize(raw, 400, 600, complex_layout=True),
+                                 [{"kind": "paragraph"}])
+                self.assertEqual(reader.call_count, 1)
+                self.assertEqual(ocr.last_engine, "oxr")

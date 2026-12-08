@@ -313,9 +313,24 @@ def parse_pdf(source, work, ocr=None, progress=None, cancel=None):
                         raise Rejected(
                             "This PDF needs OCR. The OCR worker is not configured."
                         )
-                    blocks = ocr.recognize(
-                        full, width, height, complex_layout=bool(visible)
-                    )
+                    options = {"complex_layout": bool(visible)}
+                    if (
+                        not visible
+                        and getattr(ocr, "engine", None) == "tesseract-oxr"
+                        and os.environ.get("PDFWORD_GRID_PYTHON")
+                        and width * height * 4 <= 8_000_000
+                    ):
+                        # The grid recognizer measures ink at 144 dpi. Render from
+                        # the PDF to avoid resampling a second time and distorting fine strokes.
+                        grid_source = work / "grid-source.png"
+                        with closing(page.render(scale=2)) as bitmap:
+                            bitmap.to_pil().convert("RGB").save(grid_source)
+                        options["grid_image"] = grid_source
+                    try:
+                        blocks = ocr.recognize(full, width, height, **options)
+                    finally:
+                        if "grid_image" in options:
+                            options["grid_image"].unlink(missing_ok=True)
                     corrected_size = getattr(ocr, "last_page_size", None)
                     if isinstance(corrected_size, (tuple, list)):
                         if len(corrected_size) != 2 or any(
@@ -463,6 +478,12 @@ def convert(source, destination, *, engine=None, cancel=None, progress=None):
             raise Rejected("Conversion cancelled.")
         report = export_word(model, destination, temp)
         report["engine"] = "structured-ocr" if any("OCR" in v for v in model["warnings"]) else "structured-native"
+        verified_grid_pages = sum(
+            any(block.get("source") == "verified-grid" for block in page["blocks"])
+            for page in model["pages"]
+        )
+        if verified_grid_pages:
+            report["verifiedGridPages"] = verified_grid_pages
         report["nativeRoute"] = native_reason
         if static_signature:
             report["warnings"].append(NOTICE)
