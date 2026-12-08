@@ -59,7 +59,20 @@ def physical_page(page):
     )
     # Quarter-turn transforms can leave horizontal line endpoints differing
     # by machine rounding. pdfplumber otherwise labels these as vertical.
-    result._edges = [axis_aligned_edge(edge) for edge in result.edges]
+    edges = result.edges
+    # PDF rotation can serialize thin rectangular rules as closed polylines.
+    # pdfplumber also exposes chords of Bézier curves as curve_edge records.
+    # Only a path composed entirely of straight segments proves a printed rule.
+    segments = set()
+    if any(e.get("object_type") == "curve_edge" and e.get("orientation") is None for e in edges):
+        for curve in result.curves:
+            path = curve.get("path")
+            if not path or any(segment[0] not in ("m", "l", "h") for segment in path):
+                continue
+            points = curve.get("pts", [])
+            for a, b in zip(points, points[1:]):
+                segments.add((min(a[0], b[0]), max(a[0], b[0]), min(a[1], b[1]), max(a[1], b[1])))
+    result._edges = [axis_aligned_edge(edge, segments) for edge in edges]
     # A loaded PDF page is immutable throughout conversion. Keep this cache on
     # that page only; cropped/rotated pages are distinct page objects.
     original._excel_physical_page = result
@@ -67,10 +80,13 @@ def physical_page(page):
     return result
 
 
-def axis_aligned_edge(edge):
+def axis_aligned_edge(edge, straight_segments=()):
     """Correct only sub-micro-point roundoff in native straight line edges."""
     if edge.get("object_type") != "line":
-        return edge
+        if edge.get("object_type") != "curve_edge" or edge.get("orientation") is not None:
+            return edge
+        if tuple(edge.get(k) for k in ("x0", "x1", "top", "bottom")) not in straight_segments:
+            return edge
     values = [edge.get(k) for k in ("x0", "x1", "top", "bottom")]
     if any(not isinstance(v, (int, float)) or not math.isfinite(v) for v in values):
         return edge

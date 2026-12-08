@@ -42,3 +42,11 @@ python align_slide.py --case zh-table-skew --presentation fitted.pptx --rendered
 ```
 
 The PDF in each refinement or verification command is the actual Office-to-PDF rendering of the specified deck. Verify after every refinement. The PDF is supplied offline. Source verification and forward measurement use NumPy 2.3.5 and PyMuPDF 1.28.2. The operator trial has no consumer endpoint. Credit use requires the same lifetime ledger across all fixtures. Linux verification can replay the synthetic readings in a network-isolated worker without a credential.
+
+### Live merged-grid pilot
+
+Run `python run_span_pilot.py --live-synthetic --case customs-ledger --source approved-scan.pdf --output new-evidence-directory` with the same Keychain configuration, expiry and lifetime ledger used by the other pilots. The input must be a single image-only page whose full rendered RGB raster exactly matches the named authored specimen. The API receives only its canonical rendering and crop. A fresh case is required for new calls; the budget ledger retains reservations on uncertain failures.
+
+The parser measures horizontal and vertical ink, confirms a closed rectangular perimeter and determines each cell's physical ownership and spans. Two model readings must agree on each value at its measured position. Local OCR independently reads digits, signs and decimal points. Word and Excel receive native table cells and PowerPoint can receive an editable table. The CLI reopens serialized packages. Desktop Office save/reopen and forward-rendered geometry are separate acceptance steps. The writer has no access to the expected values when deciding to export.
+
+The quarter-turn helper accepts a pinned previously verified slide and source from the same approved trial. It also requires the raw image and the complete displayed page raster to match the target after exactly one quarter turn. It rotates native text and rules into the new page coordinates. The helper does not recognize unrelated scans or create a shared document cache.

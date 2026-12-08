@@ -50,8 +50,12 @@ def score(value, gold):
 def export(value, gold, folder, image):
     if not score(value, gold):
         raise ValueError("Independent content or layout mismatch")
+    return write_office(value["objects"], folder, image)
+
+
+def write_office(items, folder, image):
+    """Serialize already verified objects and reopen the files to check their values."""
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    items = value["objects"]
     lines = [item for item in items if item["kind"] == "line"]
     cells = [item for item in items if item["kind"] == "cell"]
     word = Document()

@@ -6,6 +6,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from ledger_specimens import LEDGERS, pilot_image
+from span_specimens import SPAN_CASES, make_span_case
 
 SIZE = (768, 512)
 CASES = (
@@ -19,6 +20,7 @@ CASES = (
     "skewed-ledger",
     "small-decimals",
     *LEDGERS,
+    *SPAN_CASES,
 )
 
 
@@ -37,6 +39,8 @@ def entry(kind, text, box, row=-1, col=-1, rowspan=1, colspan=1):
 def make_case(name):
     if name not in CASES:
         raise ValueError("Unknown synthetic fixture")
+    if name in SPAN_CASES:
+        return make_span_case(name)
     if name in LEDGERS:
         return pilot_image(name, SIZE)
     image = Image.new("RGB", SIZE, "white")

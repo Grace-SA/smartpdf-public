@@ -19,6 +19,28 @@ def ruled(segments, start, end):
     return False
 
 
+def terminal_grid_bottom(verticals, bottom, last_row_top, chars):
+    """A detached bottom rule is unambiguous only if all dividers end together.
+
+    Restrict this case to a thin, empty strip below a fully ruled last row.
+    A missing divider, isolated broken corner or text crossing the tips makes
+    the ordinary continuous-border check apply instead.
+    """
+    ends = [
+        max((end for start, end in segments if start < bottom and end > last_row_top), default=0)
+        for segments in verticals
+    ]
+    first, last = min(ends), max(ends)
+    row_height = bottom - last_row_top
+    if first <= last_row_top or last - first > 0.1:
+        return bottom
+    if not 0 < bottom - first <= min(2, row_height / 12):
+        return bottom
+    if any(c["text"].strip() and c["top"] < bottom and c["bottom"] > first for c in chars):
+        return bottom
+    return first
+
+
 def verified_grid(model, physical, page, pdf):
     from layout_tables import overlap, physical_page
     import pypdfium2
@@ -32,7 +54,6 @@ def verified_grid(model, physical, page, pdf):
         and 3 <= nc <= 30
         and nr * nc <= 4000
         and len(model["widths"]) == nc
-        and len(model["heights"]) != nr
         and overlap(frame, model["bbox"]) >= 0.97
         and max(abs(a - b) for a, b in zip(frame, model["bbox"])) <= 4
     ):
@@ -63,13 +84,14 @@ def verified_grid(model, physical, page, pdf):
         ]
         for x in xs
     ]
+    ink_bottom = terminal_grid_bottom(vs, y1, ys[-2], page.chars)
     if any(
         not ruled(segments, start, end)
         for segments, start, end in [
             (hs[0], x0, x1),
             (hs[-1], x0, x1),
-            (vs[0], y0, y1),
-            (vs[-1], y0, y1),
+            (vs[0], y0, ink_bottom),
+            (vs[-1], y0, ink_bottom),
         ]
     ):
         return None
@@ -92,8 +114,8 @@ def verified_grid(model, physical, page, pdf):
             if not (
                 ruled(hs[i], l, r)
                 and ruled(hs[last_i], l, r)
-                and ruled(vs[j], t, b)
-                and ruled(vs[last_j], t, b)
+                and ruled(vs[j], t, min(b, ink_bottom))
+                and ruled(vs[last_j], t, min(b, ink_bottom))
             ):
                 return None
             actual = native.get_text_bounded(l, top - b, r, top - t)
@@ -114,7 +136,40 @@ def verified_grid(model, physical, page, pdf):
                     return None
                 text = precise
             output.append(dict(c, text=text))
+    if len(model["heights"]) == nr:
+        return restore_column_text(model, output)
     return dict(physical, cells=output)
+
+
+def restore_column_text(model, verified_cells):
+    """Move text across row boundaries only if both entire column readings agree.
+
+    Preserve model topology and require matching physical spans for every edit.
+    Source-only populated cells or a missing value invalidate the repair.
+    """
+    physical = {(c["r"], c["c"]): c for c in verified_cells}
+    cells = sorted(model["cells"], key=lambda c: (c["r"], c["c"]))
+    original_columns, source_columns = {}, {}
+    corrected = []
+    changed = False
+    for c in cells:
+        source = physical.pop((c["r"], c["c"]), None)
+        before = c["text"]
+        after = source["text"] if source else ""
+        if " ".join(before.split()) != " ".join(after.split()):
+            if not source or (c["rs"], c["cs"]) != (source["rs"], source["cs"]):
+                return None
+            corrected.append(dict(c, text=after))
+            changed = True
+        else:
+            corrected.append(c)
+        original_columns.setdefault(c["c"], []).extend(before.split())
+        source_columns.setdefault(c["c"], []).extend(after.split())
+    if not changed or any(c["text"].strip() for c in physical.values()):
+        return None
+    if original_columns != source_columns:
+        return None
+    return dict(model, cells=corrected)
 
 
 def recover(model, native, page, source):
