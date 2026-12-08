@@ -60,6 +60,12 @@ const pause = (signal: AbortSignal) =>
     else signal.addEventListener("abort", abort, { once: true });
   });
 
+function isPartial(warnings: readonly string[] = []) {
+  return warnings.some((message) =>
+    message.includes("Incomplete transcription."),
+  );
+}
+
 function isReviewCopy(warnings: readonly string[] = []) {
   return warnings.some(
     (message) =>
@@ -355,7 +361,11 @@ export function PdfWordPage() {
             [bytes],
             input.name.replace(
               /\.pdf$/i,
-              isReviewCopy(next.warnings) ? "-review.docx" : ".docx",
+              isPartial(next.warnings)
+                ? "-partial.docx"
+                : isReviewCopy(next.warnings)
+                  ? "-review.docx"
+                  : ".docx",
             ),
             { type: outputMime },
           );
@@ -585,9 +595,11 @@ export function PdfWordPage() {
           {result && (
             <div className="word-result">
               <h2 tabIndex={-1} ref={complete}>
-                {isReviewCopy(job?.warnings)
-                  ? "Word document ready for review"
-                  : "Conversion complete"}
+                {isPartial(job?.warnings)
+                  ? "Partial transcription only"
+                  : isReviewCopy(job?.warnings)
+                    ? "Word document ready for review"
+                    : "Conversion complete"}
               </h2>
               <p className="word-filename">{result.name}</p>
               <p>
@@ -595,16 +607,23 @@ export function PdfWordPage() {
               </p>
               <div className="word-actions">
                 <a className="word-download" href={url} download={result.name}>
-                  {isReviewCopy(job?.warnings)
-                    ? "Download Word review copy"
-                    : "Download Word"}
+                  {isPartial(job?.warnings)
+                    ? "Download partial transcription"
+                    : isReviewCopy(job?.warnings)
+                      ? "Download Word review copy"
+                      : "Download Word"}
                 </a>
               </div>
-              {job?.warnings?.some((message) =>
-                message.includes(
-                  "Editable reading-order draft with printed page references.",
-                ),
-              ) ? (
+              {isPartial(job?.warnings) ? (
+                <p>
+                  Overlapping text is missing. This file contains only the
+                  recoverable excerpt.
+                </p>
+              ) : job?.warnings?.some((message) =>
+                  message.includes(
+                    "Editable reading-order draft with printed page references.",
+                  ),
+                ) ? (
                 <p>
                   The text and tables are editable and may span more pages.
                   Check yellow text and orange outlines against the printed

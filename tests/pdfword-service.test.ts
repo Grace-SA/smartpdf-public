@@ -507,3 +507,41 @@ d.save(sys.argv[1])
     else await expect(checkDocx(file)).rejects.toThrow();
   },
 );
+
+it("requires a unique linked footnote definition for every reference", async () => {
+  const s = await setup();
+  const file = path.join(s.root, "notes.docx");
+  for (const mode of ["valid", "missing", "duplicate", "wrongType"]) {
+    execFileSync(
+      process.env.PYTHON || "python3",
+      [
+        "-B",
+        "-c",
+        `
+import sys,zipfile,io
+kind=sys.argv[2]
+uri="http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
+ns="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as src, zipfile.ZipFile(sys.argv[1],"w",zipfile.ZIP_DEFLATED) as dst:
+ for name in src.namelist():
+  data=src.read(name)
+  if name=="word/document.xml":
+   data=data.replace(b"</w:p>",b'<w:r><w:footnoteReference w:id="3"/></w:r></w:p>',1)
+  if name=="word/_rels/document.xml.rels":
+   rel=uri+("styles" if kind=="wrongType" else "footnotes")
+   data=data.replace(b'</Relationships>',f'<Relationship Id="rNote" Type="{rel}" Target="footnotes.xml"/></Relationships>'.encode())
+  if name=="[Content_Types].xml":
+   data=data.replace(b'</Types>',b'<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/></Types>')
+  dst.writestr(name,data)
+ note='<w:footnote w:id="%s"><w:p><w:r><w:footnoteRef/><w:t>Source note</w:t></w:r></w:p></w:footnote>' % ("4" if kind=="missing" else "3")
+ dst.writestr("word/footnotes.xml",f'<w:footnotes xmlns:w="{ns}">'+note*(2 if kind=="duplicate" else 1)+'</w:footnotes>')
+`,
+        file,
+        mode,
+      ],
+      { input: bytes },
+    );
+    if (mode === "valid") await expect(checkDocx(file)).resolves.toBeTruthy();
+    else await expect(checkDocx(file)).rejects.toThrow();
+  }
+});

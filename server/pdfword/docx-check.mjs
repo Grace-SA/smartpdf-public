@@ -168,7 +168,7 @@ export async function checkDocx(file) {
   const parser = new XMLParser({ ignoreAttributes: false });
   const relationships = new Map();
   const allowed =
-    /\/(officeDocument|core-properties|extended-properties|styles|stylesWithEffects|settings|webSettings|fontTable|theme|numbering|header|footer|image|customXml|customXmlProps)$/;
+    /\/(officeDocument|core-properties|extended-properties|styles|stylesWithEffects|settings|webSettings|fontTable|theme|numbering|header|footer|footnotes|image|customXml|customXmlProps)$/;
   for (const [name, xml] of entries) {
     if (!name.endsWith(".rels")) continue;
     const source =
@@ -192,6 +192,19 @@ export async function checkDocx(file) {
       const resolved = path.posix.normalize(
         path.posix.join(path.posix.dirname(source), target),
       );
+      if (
+        link["@_Type"].endsWith("/footnotes") ||
+        resolved === "word/footnotes.xml"
+      ) {
+        if (
+          link["@_Type"] !==
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" ||
+          source !== "word/document.xml" ||
+          resolved !== "word/footnotes.xml" ||
+          [...ids.values()].includes(resolved)
+        )
+          fail();
+      }
       if (resolved.startsWith("../") || !entries.has(resolved)) fail();
       ids.set(id, resolved);
     }
@@ -212,6 +225,35 @@ export async function checkDocx(file) {
   }
   const document = parser.parse(entries.get("word/document.xml"));
   const body = entries.get("word/document.xml");
+  const noteIds = [
+    ...body.matchAll(/<w:footnoteReference\b[^>]*?w:id="(\d+)"/g),
+  ].map((m) => m[1]);
+  if (noteIds.length || entries.has("word/footnotes.xml")) {
+    const notes = entries.get("word/footnotes.xml");
+    if (
+      typeof notes !== "string" ||
+      ![...(relationships.get("word/document.xml")?.values() || [])].includes(
+        "word/footnotes.xml",
+      )
+    )
+      fail();
+    const records = parser.parse(notes)?.["w:footnotes"]?.["w:footnote"];
+    const ids = (Array.isArray(records) ? records : [records])
+      .filter(
+        (note) =>
+          note &&
+          !["separator", "continuationSeparator"].includes(note["@_w:type"]),
+      )
+      .map((note) => String(note["@_w:id"]));
+    if (
+      !noteIds.length ||
+      new Set(ids).size !== ids.length ||
+      new Set(noteIds).size !== noteIds.length ||
+      ids.length !== noteIds.length ||
+      noteIds.some((id) => !ids.includes(id))
+    )
+      fail();
+  }
   const hasText = (xml) =>
     /<(?:w|m):t(?:\s[^>]*)?>[^<]+<\/(?:w|m):t>/.test(xml || "");
   // An illustrated page can legitimately place all editable text in its

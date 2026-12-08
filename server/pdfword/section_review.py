@@ -122,6 +122,8 @@ def overlapping_lines(page, native):
             physical.append(b)
         elif overlap.get("text") != b.get("text"):
             overlap.update(kind="figure", text="", review=True)
+    for b in physical:
+        b["partial_overprint"] = True
     return physical
 
 
@@ -462,6 +464,23 @@ def write_page(doc, index, blocks, im, size):
         raise Rejected("No editable content could be recovered.")
     if index:
         doc.add_page_break()
+    if any(b.get("partial_overprint") for b in blocks):
+        values = [
+            b["text"]
+            for b in blocks
+            if b["kind"] != "figure" and b.get("text", "").strip()
+        ]
+        count = sum(len(v.split()) for v in values)
+        title = doc.add_paragraph(
+            f"Page {index + 1} · Partial transcription", style="Heading 1"
+        )
+        mark(title, index)
+        doc.add_paragraph(
+            f"Only {count} editable words could be recovered. Overlapping print is missing or cannot be separated. Check the original PDF before using this excerpt."
+        )
+        for value in values:
+            doc.add_paragraph(value)
+        return 0
     title = doc.add_paragraph(f"Page {index + 1} · Editable review", style="Heading 1")
     mark(title, index)
     doc.add_paragraph(
@@ -542,6 +561,16 @@ def write_page(doc, index, blocks, im, size):
     return tables
 
 
+def new_review_document():
+    doc = Document()
+    for key, rel in list(doc.part.package.rels.items()):
+        if rel.reltype.endswith("/thumbnail"):
+            del doc.part.package.rels[key]
+    doc.core_properties.author = doc.core_properties.last_modified_by = "SmartPDF"
+    doc.core_properties.title = "Editable review with printed references"
+    return doc
+
+
 def review_document(source, destination, cancel, *, cloud=False):
     """Use this route only after the original conversion rejected an input."""
     from worker import preflight
@@ -573,12 +602,9 @@ def review_document(source, destination, cancel, *, cloud=False):
             ):
                 raise Rejected("An interactive annotation needs separate review.")
 
-    doc = Document()
-    for key, rel in list(doc.part.package.rels.items()):
-        if rel.reltype.endswith("/thumbnail"):
-            del doc.part.package.rels[key]
-    doc.core_properties.author = doc.core_properties.last_modified_by = "SmartPDF"
-    doc.core_properties.title = "Editable review with printed references"
+    doc = new_review_document()
+    placed = False
+    partial = False
     num_tables = 0
     expected_images = 0
     with ExitStack() as stack:
@@ -623,6 +649,8 @@ def review_document(source, destination, cancel, *, cloud=False):
                 closing(working[0]) as native,
             ):
                 pg = layout_source.pages[index] if src.rotation else parsed.pages[0]
+                trusted = False
+                signature_boxes = []
                 if cloud:
                     try:
                         trusted = False
@@ -655,6 +683,7 @@ def review_document(source, destination, cancel, *, cloud=False):
                                         "A rotated signature appearance needs separate review."
                                     )
                                 area = (l, pg.height - t, r, pg.height - b)
+                                signature_boxes.append(area)
                                 for block in blocks:
                                     if box_overlap(area, block["box"]) > 0.65:
                                         block.update(
@@ -672,12 +701,50 @@ def review_document(source, destination, cancel, *, cloud=False):
                     ):
                         raise Rejected("A printed region needs a visual reading.")
                     blocks = native_sections(pg, native, part)
+                    try:
+                        check_page_fonts(
+                            part,
+                            set(),
+                            identity_reference=os.environ.get(
+                                "PDFWORD_REFERENCE_GLYPHS"
+                            ),
+                        )
+                        trusted = True
+                    except ValueError:
+                        pass
                 if cancel and cancel.exists():
                     raise Rejected("Conversion cancelled.")
-                num_tables += write_page(
-                    doc, index, blocks, image, (pg.width, pg.height)
-                )
-                expected_images += 1
+                partial = partial or any(b.get("partial_overprint") for b in blocks)
+                result = None
+                if len(reader.pages) == 1 and not partial and (cloud or trusted):
+                    from printed_layout import placed_page
+
+                    candidate = new_review_document()
+                    try:
+                        result = placed_page(
+                            candidate,
+                            blocks,
+                            pg,
+                            native,
+                            image,
+                            index,
+                            trusted,
+                            signature_boxes,
+                        )
+                    except (ValueError, ArithmeticError):
+                        result = None
+                    if result is not None:
+                        doc = candidate
+                if result is None:
+                    num_tables += write_page(
+                        doc, index, blocks, image, (pg.width, pg.height)
+                    )
+                    expected_images += int(
+                        not any(b.get("partial_overprint") for b in blocks)
+                    )
+                else:
+                    placed = True
+                    num_tables, expected_images = result
                 if (
                     sum(len(part.blob) for part in doc.part.package.image_parts)
                     > 28 * 1024**2
@@ -689,7 +756,7 @@ def review_document(source, destination, cancel, *, cloud=False):
         doc.save(final)
         saved = Document(final)
         if (
-            len(saved.inline_shapes) != expected_images
+            len(saved.element.xpath(".//a:blip")) != expected_images
             or len(saved.tables) != num_tables
         ):
             raise Rejected(
@@ -703,6 +770,16 @@ def review_document(source, destination, cancel, *, cloud=False):
         label
         + " Editable reading-order draft with printed page references. Compare highlighted text, tables and outlined regions against the original."
     ]
+    if placed:
+        warnings = [
+            label
+            + " Editable content follows measured source positions. Compare the column order, footnotes and marked regions with the original PDF."
+        ]
+    elif partial:
+        warnings = [
+            label
+            + " Incomplete transcription. Some overlapping print is missing. Compare the excerpt with your original PDF."
+        ]
     if has_widget:
         warnings.append(
             "Compare the signature appearance against the original PDF. A Word draft cannot verify a PDF signature."
