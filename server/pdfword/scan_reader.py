@@ -240,6 +240,12 @@ def margin_review(sheet, page, destination, cancel, index):
 def needs_section_reading(page):
     raw = pdfium.raw
     objects = list(page.get_objects())
+    if objects and all(obj.type == raw.FPDF_PAGEOBJ_IMAGE for obj in objects):
+        from checkbox_grid import printed_option_matrix
+        from section_review import page_image
+
+        if printed_option_matrix(page_image(page)):
+            return True
     text = [obj for obj in objects if obj.type == raw.FPDF_PAGEOBJ_TEXT
             and raw.FPDFTextObj_GetTextRenderMode(obj) in (0, 1, 2)]
     return (bool(page.get_rotation())

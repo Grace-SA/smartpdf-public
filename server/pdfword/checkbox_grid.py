@@ -106,3 +106,48 @@ def checkbox_grids(blocks, other, image, size):
         out.append(block)
         i += count
     return out
+
+
+def printed_option_matrix(image):
+    """Route an image-only form by repeated empty square outlines on two axes."""
+    ink = np.asarray(image.convert("L")) < 160
+    starts = ink.copy()
+    starts[:, 1:] &= ~ink[:, :-1]
+    starts[1:, :] &= ~ink[:-1, :]
+    # The top edge must extend for at least six pixels.
+    yy, xx = np.nonzero(starts[:, :-5] & ink[:, 5:])
+    if len(xx) > 25000:
+        return False
+    rows = []
+    marks = 0
+    for y, x in zip(yy, xx):
+        segment = ink[y, x:x+52]
+        gap = np.flatnonzero(~segment)
+        if not len(gap) or not 7 <= gap[0] <= 48:
+            continue
+        edge = int(gap[0])
+        if y + edge > image.height or x + edge > image.width:
+            continue
+        if ink[y+edge//2, x+edge//2] or not ink[y+edge//2, x:x+3].any():
+            continue
+        mark = square_position(image, (x,y,x+edge+3,y+edge), image.size)
+        if not mark:
+            continue
+        left, top, height = mark
+        if not rows or abs(top - rows[-1][0][1]) > 0.4*height:
+            rows.append([])
+        row = rows[-1]
+        if not any(abs(left-prev[0]) <= height for prev in row):
+            row.append(mark)
+            marks += 1
+            if marks > 256:
+                return False
+        if len(row) < 2:
+            continue
+        for earlier in reversed(rows[:-1]):
+            if top - earlier[0][1] > 6*height:
+                break
+            if (len(earlier) >= 2 and sum(any(abs(a[0]-b[0]) < 0.4*height
+                                                for b in earlier) for a in row) >= 2):
+                return True
+    return False

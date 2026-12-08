@@ -2,7 +2,7 @@
 import unittest
 
 from PIL import Image, ImageDraw
-from checkbox_grid import checkbox_grids
+from checkbox_grid import checkbox_grids, printed_option_matrix
 
 
 class CheckboxGridTests(unittest.TestCase):
@@ -42,3 +42,9 @@ class CheckboxGridTests(unittest.TestCase):
             x, y, _, _ = b["box"]
             draw.line((x+1, y+1, x+8, y+8), fill="black")
         self.assertEqual(self.grid(), self.blocks)
+
+
+    def test_scan_routing_requires_printed_boxes_in_two_rows_and_columns(self):
+        self.assertTrue(printed_option_matrix(self.image))
+        self.assertFalse(printed_option_matrix(self.image.crop((0, 0, 100, 160))))
+        self.assertFalse(printed_option_matrix(self.image.crop((0, 0, 330, 28))))

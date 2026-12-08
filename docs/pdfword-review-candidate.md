@@ -93,3 +93,8 @@ callouts and definitions agree in sequence beneath the column separators.
 Cross-page continuations without a proven local anchor remain ordinary text.
 Ambiguous numbering, including two articles restarting notes on one source
 page, can require comparison with the printed original.
+
+Image-only pages with a repeated two-dimensional pattern of printed empty
+squares can use the consented section reader directly. The pattern selects
+the reader. It does not certify a cell's label, a selected answer, or a
+numeric value. Other scans retain the existing recognition routes.
