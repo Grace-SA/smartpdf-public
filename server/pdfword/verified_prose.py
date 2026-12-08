@@ -181,25 +181,25 @@ def source_pages(path):
                     style = font_style(c, stroke_bands)
                     if prev:
                         gap = c["x0"] - prev["x1"]
+                        marks = [
+                            sp
+                            for sp in spaces[round(matrix[5], 1)]
+                            if prev["x1"] < (sp["x0"] + sp["x1"]) / 2 < c["x0"]
+                        ]
                         if prev["text"].strip() and c["text"].strip() and gap <= style[1] * 0.20:
                             gaps.append(gap)
                         bullet_gap = prev["text"] in {"•", "◦"} and gap > style[1] * 0.55
                         if bullet_gap or gap > max(10, style[1] * 1.15):
                             prefix = "".join(run[0] for run in runs).strip()
-                            if tabs or not re.fullmatch(r"(?:[A-Za-z]|[0-9]{1,3})[.)]|[•◦]", prefix):
+                            if tabs or not re.fullmatch(r"(?:[A-Za-z]|[0-9]{1,3}|[IVXLCDMivxlcdm]{2,8})[.)]|[•◦]", prefix):
                                 raise NeedsReview("The line has separate columns.")
                             # A measured tab keeps the list label aligned with the
                             # original heading without guessing a number of spaces.
                             tabs.append(c["x0"])
                             runs[-1][0] += "\t"
-                        elif gap > style[1] * 0.20 and not (
+                        elif (marks or gap > style[1] * 0.20) and not (
                             prev["text"].isspace() or c["text"].isspace()
                         ):
-                            marks = [
-                                sp
-                                for sp in spaces[round(matrix[5], 1)]
-                                if prev["x1"] < (sp["x0"] + sp["x1"]) / 2 < c["x0"]
-                            ]
                             # Preserve each explicit printed space, including its font.
                             # A visual word gap without a space glyph contributes one.
                             marks.sort(key=lambda mark: mark["x0"])

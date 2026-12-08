@@ -107,7 +107,7 @@ def regions(mask):
     return boxes, [], []
 
 
-def read_regions(image, boxes, cancel):
+def read_regions(image, boxes, cancel, *, printed_prose=False):
     readings = []
     for start in range(0, len(boxes), 8):
         if cancel and cancel.exists():
@@ -139,6 +139,16 @@ def read_regions(image, boxes, cancel):
         ):
             raise Rejected("Some printed words could not be independently read.")
         for a, b in zip(answers[0]["lines"], answers[1]["lines"]):
+            if printed_prose and all(
+                isinstance(v, dict)
+                and isinstance(v.get("text"), str)
+                and v["text"].isprintable()
+                for v in (a, b)
+            ):
+                a, b = (
+                    dict(v, text=" ".join(filter(None, v["text"].split(" "))))
+                    for v in (a, b)
+                )
             if a != b or not isinstance(a, dict):
                 raise Rejected("Independent readings differ on text or emphasis.")
             text, style = a.get("text"), a.get("style")
@@ -191,21 +201,48 @@ def scanned_page(page, destination, cancel):
     # Image-only pages can have a hidden search layer. Printed text pages may
     # also need visual reading when their character map is missing.
     permitted_modes = {3} if has_image else {0, 2}
-    if (
-        page.get_rotation()
-        or unsupported
-        or any(mode not in permitted_modes for mode in text_modes)
-    ):
-        raise Rejected("This page needs a separate layout review.")
     width, height = page.get_size()
-    if not (
+    if page.get_rotation() or not (
         72 <= width <= 1584 and 72 <= height <= 1584 and width * height <= 1_500_000
     ):
-        raise Rejected("The scan exceeds the supported image dimensions.")
+        raise Rejected("The page orientation or dimensions need separate review.")
+    complex_print = has_image and any(
+        obj.type != raw.FPDF_PAGEOBJ_IMAGE for obj in objects
+    )
+    if (
+        complex_print
+        and all(
+            obj.type
+            in (raw.FPDF_PAGEOBJ_IMAGE, raw.FPDF_PAGEOBJ_TEXT, raw.FPDF_PAGEOBJ_PATH)
+            for obj in objects
+        )
+        and any(mode in (0, 2) for mode in text_modes)
+        and all(mode in (0, 2, 3) for mode in text_modes)
+    ):
+        from visual_lines import write_layout
+
+        scale = min(3, (4_000_000 / (width * height)) ** 0.5)
+        with closing(page.render(scale=scale, draw_annots=True)) as bitmap:
+            visible = bitmap.to_pil().convert("RGB")
+        write_layout(visible, (width, height), destination, cancel, preserve_rules=True)
+        return 0
+    if unsupported or any(mode not in permitted_modes for mode in text_modes):
+        raise Rejected("This page needs a separate layout review.")
     with closing(page.render(scale=2, draw_annots=True)) as bitmap:
         image = bitmap.to_pil().convert("RGB")
-    mask = printed_mask(image)
-    boxes, ys, xs = regions(mask)
+    try:
+        mask = printed_mask(image)
+        boxes, ys, xs = regions(mask)
+    except Rejected:
+        from visual_lines import write_layout
+
+        # Render from the original page at the higher recognition resolution.
+        # This branch only runs in the consented scan worker.
+        scale = min(3, (4_000_000 / (width * height)) ** 0.5)
+        with closing(page.render(scale=scale, draw_annots=True)) as bitmap:
+            visible = bitmap.to_pil().convert("RGB")
+        write_layout(visible, (width, height), destination, cancel)
+        return 0
     readings = read_regions(image, boxes, cancel)
     lines = make_lines(mask, boxes, readings)
     if xs:
@@ -252,6 +289,7 @@ def convert_scan(source, destination, cancel):
             "Interactive content, layers or a signature require review before visual transcription."
         )
     tables = 0
+    warnings = [NOTICE]
     assembled = None
     with (
         TemporaryDirectory(dir=Path(destination).parent) as work,
@@ -270,6 +308,7 @@ def convert_scan(source, destination, cancel):
                 try:
                     native = convert_pages(sheet, word, temp, cancel)
                     tables += native["tables"]
+                    warnings.extend(native["warnings"])
                 except Rejected:
                     if cancel and cancel.exists():
                         raise
@@ -292,6 +331,10 @@ def convert_scan(source, destination, cancel):
             actual.element.xpath(".//w:bookmarkStart")
         ) != len(reader.pages):
             raise Rejected("The editable results did not retain every page.")
+        if actual.element.xpath(".//w:highlight"):
+            warnings.append(
+                "Text highlighted in yellow had conflicting readings. Compare those lines with the original PDF."
+            )
         final.replace(destination)
     return dict(
         schema=2,
@@ -299,5 +342,5 @@ def convert_scan(source, destination, cancel):
         pages=len(reader.pages),
         images=0,
         tables=tables,
-        warnings=[NOTICE],
+        warnings=list(dict.fromkeys(warnings)),
     )

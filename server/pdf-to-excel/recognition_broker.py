@@ -65,6 +65,22 @@ def body_for(model, message):
             "Mark uncertain for obscured characters, multiple columns, pictures, missing content or illegible print. "
             "Do not infer missing characters."
         )
+    elif message["mode"] == "word-layout" and type(message["count"]) is int and message["count"] == 0:
+        line = fields(dict(
+            text=dict(type="string"),
+            role=dict(type="string", enum=["body", "heading", "margin", "header", "footer"]),
+            box=dict(type="array", items=dict(type="integer"), minItems=4, maxItems=4),
+            uncertain=dict(type="boolean"),
+        ))
+        schema = fields(dict(lines=dict(type="array", items=line), unsupported=dict(type="boolean")))
+        prompt = (
+            f"Read this complete printed page ({width} by {height} pixels). Return one item per physical "
+            "line, including marginalia and page numbers. Separate adjacent columns. Preserve exact printed "
+            "punctuation, case, numeric literals and line-ending hyphens. Give tight [left,top,right,bottom] "
+            "pixel coordinates. Preserve the reading order of each column. Simple separator lines and outer paragraph borders are measured separately. Mark unsupported "
+            "for any table, illustration, overprint, nonliteral symbol, diagram or unrepresented content. "
+            "Mark unclear lines uncertain. Do not guess."
+        )
     elif message["mode"] == "rows":
         schema = fields(
             dict(

@@ -12,6 +12,22 @@ from pypdf import PdfReader, PdfWriter
 from model import Rejected
 from verified_prose import convert_prose
 from native_ruled import convert_table
+from prose_rules import convert_rules
+from mixed_grid import convert_mixed_grid
+
+
+def checked_graphics(source, destination, temporary, cancel):
+    try:
+        return convert_table(source, destination, temporary, cancel)
+    except Rejected as first:
+        if cancel and cancel.exists():
+            raise
+        report = convert_rules(
+            source, destination, temporary, cancel
+        ) or convert_mixed_grid(source, destination, temporary, cancel)
+        if report:
+            return report
+        raise first
 
 
 def append_page(document, page, index):
@@ -42,7 +58,7 @@ def convert_pages(source, destination, temporary, cancel=None):
             raise
         reader = PdfReader(source, strict=True)
         if len(reader.pages) == 1:
-            report = convert_table(source, destination, temporary, cancel)
+            report = checked_graphics(source, destination, temporary, cancel)
             if report:
                 return report
             raise
@@ -54,6 +70,7 @@ def convert_pages(source, destination, temporary, cancel=None):
         # Retain whole-document protections before separating pages.
         document = None
         tables = 0
+        warnings = []
         for index, source_page in enumerate(reader.pages):
             if cancel and cancel.exists():
                 raise Rejected("Conversion cancelled.")
@@ -66,7 +83,7 @@ def convert_pages(source, destination, temporary, cancel=None):
                 try:
                     report = convert_prose(pdf, result, folder, cancel)
                 except Rejected:
-                    report = convert_table(pdf, result, folder, cancel)
+                    report = checked_graphics(pdf, result, folder, cancel)
                     if report is None:
                         raise Rejected(
                             f"Page {index + 1} needs review. {original}"
@@ -77,6 +94,7 @@ def convert_pages(source, destination, temporary, cancel=None):
                 else:
                     append_page(document, page, index)
                 tables += report["tables"]
+                warnings.extend(report["warnings"])
         final = Path(temporary) / "checked-pages.docx"
         document.save(final)
         readback = Document(final)
@@ -97,5 +115,5 @@ def convert_pages(source, destination, temporary, cancel=None):
             pages=len(reader.pages),
             tables=tables,
             images=0,
-            warnings=[],
+            warnings=list(dict.fromkeys(warnings)),
         )

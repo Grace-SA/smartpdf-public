@@ -60,9 +60,11 @@ const pause = (signal: AbortSignal) =>
     else signal.addEventListener("abort", abort, { once: true });
   });
 
-function isAiReviewCopy(warnings: readonly string[] = []) {
-  return warnings.some((message) =>
-    message.startsWith("AI transcription review copy."),
+function isReviewCopy(warnings: readonly string[] = []) {
+  return warnings.some(
+    (message) =>
+      message.startsWith("AI transcription review copy.") ||
+      message.startsWith("Native layout review copy."),
   );
 }
 
@@ -353,7 +355,7 @@ export function PdfWordPage() {
             [bytes],
             input.name.replace(
               /\.pdf$/i,
-              isAiReviewCopy(next.warnings) ? "-review.docx" : ".docx",
+              isReviewCopy(next.warnings) ? "-review.docx" : ".docx",
             ),
             { type: outputMime },
           );
@@ -555,9 +557,9 @@ export function PdfWordPage() {
                 {service?.capabilities?.cloudRecognition && (
                   <p>
                     Each new file starts with OpenAI recognition off. If you opt
-                    in, SmartPDF sends cropped images of difficult text to
-                    OpenAI. SmartPDF’s deletion period applies to files on this
-                    server.
+                    in, SmartPDF sends images of difficult pages or text regions
+                    to OpenAI. SmartPDF’s deletion period applies to files on
+                    this server.
                   </p>
                 )}
               </details>
@@ -583,8 +585,8 @@ export function PdfWordPage() {
           {result && (
             <div className="word-result">
               <h2 tabIndex={-1} ref={complete}>
-                {isAiReviewCopy(job?.warnings)
-                  ? "AI transcription ready for review"
+                {isReviewCopy(job?.warnings)
+                  ? "Word document ready for review"
                   : "Conversion complete"}
               </h2>
               <p className="word-filename">{result.name}</p>
@@ -593,15 +595,23 @@ export function PdfWordPage() {
               </p>
               <div className="word-actions">
                 <a className="word-download" href={url} download={result.name}>
-                  {isAiReviewCopy(job?.warnings)
+                  {isReviewCopy(job?.warnings)
                     ? "Download Word review copy"
                     : "Download Word"}
                 </a>
               </div>
-              {isAiReviewCopy(job?.warnings) && (
+              {isReviewCopy(job?.warnings) && (
                 <p>
                   Compare names, numbers, formatting and tables with the
                   original PDF before using this copy.
+                </p>
+              )}
+              {job?.warnings?.some((message) =>
+                message.startsWith("Text highlighted in yellow"),
+              ) && (
+                <p>
+                  Yellow highlighting marks lines where the readings differed.
+                  Check them against the printed PDF.
                 </p>
               )}
               {notes.usedOcr && (
