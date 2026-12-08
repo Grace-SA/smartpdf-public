@@ -37,6 +37,7 @@ def fingerprint():
             "layout_blank.py",
             "layout_fragmented_grid.py",
             "layout_partition.py",
+            "physical_proof.py",
             "layout_wrapped_rows.py",
             "layout_header_unit.py",
             "layout_empty_rows.py",

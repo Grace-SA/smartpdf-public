@@ -152,6 +152,8 @@ def source_cell_text(text, box, page):
         if recovered is not None:
             return recovered
     original = extract_text(chars, x_tolerance=2, y_tolerance=3) if chars else ""
+    if text.strip() == "-" and len(chars) == 1 and original == "―":
+        return original
 
     def canonical(value):
         value = unicodedata.normalize("NFKC", value)
@@ -740,7 +742,15 @@ def refine_predictions(item, page):
         )
         for part in result
     ]
-    return [recover_section_labels(recover_band_headers(part, page), page) for part in refined]
+    from layout_partition import split_parallel_headers
+
+    return [
+        section
+        for part in refined
+        for section in split_parallel_headers(
+            recover_section_labels(recover_band_headers(part, page), page), page
+        )
+    ]
 
 
 def restore_stub_header(data, page):
@@ -904,7 +914,11 @@ def extract_layout_tables(source, indices, models, pages, native_extractor):
                 )
                 if table is None:
                     model = adapt_table(prediction, pages[index])
-                    table = prefer_native(model, native[index])
+                    from physical_proof import recover as recover_verified_grid
+
+                    table = recover_verified_grid(model, native[index], pages[index], source)
+                    if table is None:
+                        table = prefer_native(model, native[index])
             except LayoutError as error:
                 table = (
                     recover_ruled_prediction(prediction, pages[index], native[index])
@@ -920,6 +934,8 @@ def extract_layout_tables(source, indices, models, pages, native_extractor):
             cell_count += len(table["widths"]) * len(table["heights"])
             if cell_count > 250000:
                 raise LayoutError("The extracted tables exceed the cell budget.")
+            if "parallel_header_top" in prediction:
+                table = dict(table, parallel_header_top=prediction["parallel_header_top"])
             grouped[index].append(table)
     # Recover additional physical tables even when a page already has a model
     # table. Require a dense closed grid, a textual first row and no overlap.
@@ -972,5 +988,7 @@ def extract_layout_tables(source, indices, models, pages, native_extractor):
     ):
         raise LayoutError("The extracted tables exceed the cell budget.")
     for tables in grouped.values():
-        tables.sort(key=lambda t: (t["bbox"][1], t["bbox"][0]))
+        tables.sort(key=lambda t: (t.get("parallel_header_top", t["bbox"][1]), t["bbox"][0]))
+        for table in tables:
+            table.pop("parallel_header_top", None)
     return dict(grouped)
