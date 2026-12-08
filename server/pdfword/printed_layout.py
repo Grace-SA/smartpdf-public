@@ -255,6 +255,7 @@ def visible_regions(page, blocks, image, trusted):
             if not trusted and folded(literal) != folded(region["text"]):
                 # Preserve the visual reader's exact spelling and localize the
                 # uncertainty; never copy a disputed native character.
+                native_lines = lines
                 lines = visual_line_breaks(lines, region["text"])
                 if not lines:
                     return None
@@ -270,41 +271,85 @@ def visible_regions(page, blocks, image, trusted):
                     for word in read_words[start:end]
                 }
                 item["adjusted"] = True
+                item["verified_note_marks"] = restore_note_marks(native_lines, lines)
             # Keep a corroborated inter-word space where separately painted
             # PDF text objects abut (common in running headers).
             if (
                 not trusted
                 and not item.get("adjusted")
-                and len(lines) == 1
                 and (
                     " ".join(text_of(lines).split()) != " ".join(region["text"].split())
                 )
             ):
-                line = lines[0]
                 starts = set()
                 offset = 0
                 for word in region["text"].split():
                     starts.add(offset)
                     offset += len(folded(word))
                 offset = 0
-                previous_space = True
-                items = []
-                for (value, style, raised), width in zip(
-                    line["runs"], line["widths"], strict=True
-                ):
-                    new = ""
-                    for char in value:
-                        if not char.isspace():
-                            if offset in starts and not previous_space:
-                                new += " "
-                            offset += 1
-                        new += char
-                        previous_space = char.isspace()
-                    items.append((new, style, raised))
-                line["runs"] = items
+                for line in lines:
+                    previous_space = True
+                    items = []
+                    for value, style, raised in line["runs"]:
+                        new = ""
+                        for char in value:
+                            if not char.isspace():
+                                if offset in starts and not previous_space:
+                                    new += " "
+                                offset += 1
+                            new += char
+                            previous_space = char.isspace()
+                        items.append((new, style, raised))
+                    line["runs"] = items
             item["lines"] = lines
         planned.append(item)
     return planned
+
+
+def restore_note_marks(source, output):
+    """Carry a raised number only at its exact aligned offset in the visual reading."""
+    old = folded(text_of(source))
+    new = folded(text_of(output))
+    alignment = SequenceMatcher(None, old, new, autojunk=False).get_matching_blocks()
+    native_marks = {}
+    offset = 0
+    for line in source:
+        for value, style, raised in line["runs"]:
+            token = folded(value)
+            if raised and token:
+                if not token.isascii() or not token.isdecimal() or len(token) > 3:
+                    return False
+                match = next((b + offset - a for a, b, length in alignment
+                              if a <= offset and offset + len(token) <= a + length), None)
+                if match is None:
+                    return False
+                native_marks[match] = (token, style)
+            offset += len(token)
+    pending = []
+    offset = 0
+    for line in output:
+        value, style, _ = line["runs"][0]
+        pieces = []
+        for part in re.split(r"([⁰¹²³⁴⁵⁶⁷⁸⁹]+)", value):
+            if not part:
+                continue
+            if part[0] in "⁰¹²³⁴⁵⁶⁷⁸⁹":
+                confirmed = native_marks.pop(offset, None)
+                if not confirmed or folded(part) != confirmed[0]:
+                    return False
+                pieces.append((confirmed[0], confirmed[1], True))
+            else:
+                pieces.append((part, style, False))
+            offset += len(folded(part))
+        pending.append(pieces)
+    if native_marks:
+        return False
+    for line, pieces in zip(output, pending, strict=True):
+        if len(pieces) > 1 or any(raised for _, _, raised in pieces):
+            line["runs"] = pieces
+            # Pixel widths of individual visual tokens have not been measured.
+            line["widths"] = [None] * len(pieces)
+    return True
 
 
 def visual_line_breaks(lines, text):

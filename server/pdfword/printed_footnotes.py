@@ -124,6 +124,29 @@ def bind_notes(doc, groups, page):
     return len(ordered)
 
 
+def body_columns(groups, page, rules):
+    """Infer extra columns only from aligned blocks spanning most of their text column."""
+    origins = []
+    for spec, _ in groups:
+        left, top, right, bottom = spec["box"]
+        if (len(spec["lines"]) < 3 or not 0.19*page.width <= right-left <= 0.49*page.width
+                or top >= min(r[1] for r in rules) or bottom <= 0.12*page.height):
+            continue
+        origins.append(left)
+    clusters = []
+    for x in sorted(origins):
+        if not clusters or x-clusters[-1][0] > 15:
+            clusters.append([])
+        clusters[-1].append(x)
+    starts = [min(c) for c in clusters]
+    if (len(starts) in (2, 3)
+            and all(any(abs(x-start) <= 15 for start in starts) for x,_ in rules)
+            and all(0.70*page.width/len(starts) <= b-a <= 1.10*page.width/len(starts)
+                    for a,b in zip(starts, starts[1:]))):
+        return len(starts)
+    return len(rules)
+
+
 def column_note_plan(groups, page):
     """Match raised numbers above and below independent column separator rules."""
     rules = sorted({
@@ -131,7 +154,10 @@ def column_note_plan(groups, page):
         if e["orientation"] == "h" and 16 <= e["width"] <= page.width * 0.24
         and page.height * 0.42 < e["top"] < page.height * 0.94
     })
-    if len(rules) < 2 or any(r[0] - l[0] < 60 for l, r in zip(rules, rules[1:])):
+    if not rules or any(r[0] - l[0] < 60 for l, r in zip(rules, rules[1:])):
+        return None
+    columns = body_columns(groups, page, rules)
+    if columns < 2:
         return None
     refs, notes = {}, {}
     previous = None
@@ -141,9 +167,9 @@ def column_note_plan(groups, page):
         below = len(matches) == 1 and spec["box"][1] >= matches[0][1] - 1
         raised = [r for p in paras for r in p.runs
                   if r.text.isdecimal() and r._r.xpath("w:rPr/w:position")]
+        if spec.get("adjusted") and not spec.get("verified_note_marks"):
+            return None
         if below:
-            if spec.get("adjusted"):
-                return None
             if raised:
                 if len(raised) != 1 or paras[0].runs[0]._r is not raised[0]._r:
                     return None
@@ -155,17 +181,21 @@ def column_note_plan(groups, page):
             elif previous is not None and abs(notes[previous][2] - first["size"]) < 0.4:
                 # Continuation below the rule in the next column, before its first note.
                 notes[previous][1].extend(paras)
+            elif previous is None and matches[0] == rules[0]:
+                # An unnumbered continuation from a previous page stays editable
+                # in its source section. Never assign it to the next definition.
+                continue
             else:
                 return None
         else:
             for r in raised:
                 n = int(r.text)
-                if n in refs or not 1 <= n <= 999 or spec.get("adjusted"):
+                if n in refs or not 1 <= n <= 999:
                     return None
                 refs[n] = r
     if not notes or list(refs) != list(notes) or list(notes) != list(range(min(notes), max(notes) + 1)):
         return None
-    return refs, notes, len(rules)
+    return refs, notes, columns
 
 
 def reflow_column_notes(doc, plan):

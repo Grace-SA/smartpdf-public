@@ -537,7 +537,8 @@ def visual_sections(page, image, cancel, *, trusted_native=False):
                 review=True,
             )
         )
-    return blocks
+    from checkbox_grid import checkbox_grids
+    return checkbox_grids(blocks, other, image, (page.width, page.height))
 
 
 def group_lines(words):
@@ -640,14 +641,20 @@ def write_page(doc, index, blocks, im, size, *, start_page=True, compact_review=
         if b["kind"] == "table":
             rows = b["rows"]
             tab = doc.add_table(len(rows), len(rows[0]))
-            tab.style = "Table Grid"
+            if not b.get("checkbox_grid"):
+                tab.style = "Table Grid"
             for i, j, k, m in b.get("merges", []):
                 tab.cell(i, j).merge(tab.cell(k, m))
             for i, row in enumerate(rows):
                 for j, value in enumerate(row):
                     if not value:
                         continue
-                    run = tab.cell(i, j).paragraphs[0].add_run(value)
+                    cell_para = tab.cell(i, j).paragraphs[0]
+                    run = cell_para.add_run(value)
+                    if b.get("checkbox_grid"):
+                        cell_para.paragraph_format.space_after = Pt(0)
+                        cell_para.paragraph_format.line_spacing = 1.0
+                        run.font.size = Pt(10)
                     if (
                         b.get("cell_review", [])[i][j]
                         if "cell_review" in b

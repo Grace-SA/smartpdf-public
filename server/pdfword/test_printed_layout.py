@@ -159,3 +159,17 @@ class PrintedPageTests(TestCase):
         root = doc.part.part_related_by(RT.FOOTNOTES).element
         self.assertEqual(root.xpath("w:footnote[@w:id='1']//w:t/text()", namespaces=doc.element.nsmap),
                          ["First note", "Continued across columns"])
+
+    def test_visual_note_requires_matching_raised_source_offset_and_number(self):
+        from printed_layout import restore_note_marks
+        def line(runs):
+            return {"runs": runs, "widths": [12] * len(runs)}
+        source = [line([("First", self.style, False), ("32", self.style, True),
+                        (" clause and more.", self.style, False)])]
+        for phrase, expected in [("First³² clause & more.", True),
+                                 ("First³³ clause & more.", False),
+                                 ("First clause³² & more.", False)]:
+            result = [line([(phrase, self.style, False)])]
+            self.assertEqual(restore_note_marks(source, result), expected)
+            self.assertEqual([v for v, _, raised in result[0]["runs"] if raised],
+                             ["32"] if expected else [])

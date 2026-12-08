@@ -81,3 +81,15 @@ to join its predecessor. Omitted regions and list items break the group. On the
 consented multi-page review path, an unannotated native page may use the strict
 prose converter when its printed pixels match the original. The result records
 which pages were verified locally.
+
+Multi-column checkbox options in a visual review can become editable Word tables.
+Both visual readers must agree on each option and its location, and the printed
+page must contain a matching empty square at each position in a regular matrix.
+The resulting cells remain marked for review. These symbols can be edited as text.
+
+Reflowed footnotes can retain native Word links when the original raised digit
+matches the visual reading at its aligned character offset, and the numbered
+callouts and definitions agree in sequence beneath the column separators.
+Cross-page continuations without a proven local anchor remain ordinary text.
+Ambiguous numbering, including two articles restarting notes on one source
+page, can require comparison with the printed original.
