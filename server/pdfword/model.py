@@ -205,6 +205,14 @@ def validate(model, _depth=0):
                            or v <= 0 or v > page["height"] for v in b["row_heights"])
                 ):
                     raise Rejected("Invalid table row heights.")
+                verified_grid = b.get("source") == "verified-grid"
+                if verified_grid and (
+                    len(page["blocks"]) != 1 or b.get("continues")
+                    or "widths" not in b or "row_heights" not in b
+                    or abs(sum(b["widths"]) - (b["bbox"][2] - b["bbox"][0])) > 1
+                    or abs(sum(b["row_heights"]) - (b["bbox"][3] - b["bbox"][1])) > 1
+                ):
+                    raise Rejected("Verified grid geometry must cover one isolated table.")
                 for c in b["cells"]:
                     if c.get("direction") not in (None, "btLr", "tbRl"):
                         raise Rejected("Invalid cell text direction.")
@@ -233,6 +241,15 @@ def validate(model, _depth=0):
                         or col + cs > nc
                     ):
                         raise Rejected("Invalid table cell.")
+                    if verified_grid and c["text"]:
+                        size, left, baseline = (c.get(k) for k in ("size", "ink_left", "ink_baseline"))
+                        if (any(type(v) not in (int, float) or not math.isfinite(v)
+                                for v in (size, left, baseline))
+                                or rs != 1 or cs != 1 or not 6 <= size <= 36
+                                or type(c.get("ink_stretch")) != int or not 75 <= c["ink_stretch"] <= 125
+                                or not 0 <= left < b["widths"][col]
+                                or not 0 < baseline <= b["row_heights"][r]):
+                            raise Rejected("Invalid editable grid text position.")
                     slots = {
                         (rr, cc)
                         for rr in range(r, r + rs)

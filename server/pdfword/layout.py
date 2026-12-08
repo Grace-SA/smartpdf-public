@@ -753,6 +753,9 @@ def link_tables(pages):
         b = next((b for b in current["blocks"] if b["kind"] == "table"), None)
         if not a or not b or a["cols"] != b["cols"]:
             continue
+        if a.get("source") == "verified-grid" or b.get("source") == "verified-grid":
+            # Each isolated scan has an independently measured frame and header.
+            continue
         header = lambda t: [
             c["text"].strip().casefold() for c in t["cells"] if c["row"] == 0
         ]

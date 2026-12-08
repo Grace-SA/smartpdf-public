@@ -59,7 +59,20 @@ def physical_page(page):
     )
     # Quarter-turn transforms can leave horizontal line endpoints differing
     # by machine rounding. pdfplumber otherwise labels these as vertical.
-    result._edges = [axis_aligned_edge(edge) for edge in result.edges]
+    edges = result.edges
+    # PDF rotation can serialize thin rectangular rules as closed polylines.
+    # pdfplumber also exposes chords of Bézier curves as curve_edge records.
+    # Only a path composed entirely of straight segments proves a printed rule.
+    segments = set()
+    if any(e.get("object_type") == "curve_edge" and e.get("orientation") is None for e in edges):
+        for curve in result.curves:
+            path = curve.get("path")
+            if not path or any(segment[0] not in ("m", "l", "h") for segment in path):
+                continue
+            points = curve.get("pts", [])
+            for a, b in zip(points, points[1:]):
+                segments.add((min(a[0], b[0]), max(a[0], b[0]), min(a[1], b[1]), max(a[1], b[1])))
+    result._edges = [axis_aligned_edge(edge, segments) for edge in edges]
     # A loaded PDF page is immutable throughout conversion. Keep this cache on
     # that page only; cropped/rotated pages are distinct page objects.
     original._excel_physical_page = result
@@ -67,10 +80,13 @@ def physical_page(page):
     return result
 
 
-def axis_aligned_edge(edge):
+def axis_aligned_edge(edge, straight_segments=()):
     """Correct only sub-micro-point roundoff in native straight line edges."""
     if edge.get("object_type") != "line":
-        return edge
+        if edge.get("object_type") != "curve_edge" or edge.get("orientation") is not None:
+            return edge
+        if tuple(edge.get(k) for k in ("x0", "x1", "top", "bottom")) not in straight_segments:
+            return edge
     values = [edge.get(k) for k in ("x0", "x1", "top", "bottom")]
     if any(not isinstance(v, (int, float)) or not math.isfinite(v) for v in values):
         return edge
@@ -145,7 +161,15 @@ def source_cell_text(text, box, page):
         and view[0] <= (c["x0"] + c["x1"]) / 2 <= view[2]
         and view[1] <= (c["top"] + c["bottom"]) / 2 <= view[3]
     ]
+    if "Þ" in text or "ß" in text:
+        from source_phrases import restore_macroman_ligatures
+
+        recovered = restore_macroman_ligatures(text, chars)
+        if recovered is not None:
+            return recovered
     original = extract_text(chars, x_tolerance=2, y_tolerance=3) if chars else ""
+    if text.strip() == "-" and len(chars) == 1 and original == "―":
+        return original
 
     def canonical(value):
         value = unicodedata.normalize("NFKC", value)
@@ -708,7 +732,7 @@ def refine_predictions(item, page):
     from layout_paragraph_rows import recover as recover_paragraphs
     from layout_header_spans import recover as recover_header_spans
     from layout_section_labels import recover as recover_section_labels
-    from layout_native_rowspans import recover as recover_native_rowspans
+    from layout_native_rowspans import recover as recover_native_rowspans, recover_band_headers
 
     refined = [
         recover_native_rowspans(
@@ -734,7 +758,15 @@ def refine_predictions(item, page):
         )
         for part in result
     ]
-    return [recover_section_labels(part, page) for part in refined]
+    from layout_partition import split_parallel_headers
+
+    return [
+        section
+        for part in refined
+        for section in split_parallel_headers(
+            recover_section_labels(recover_band_headers(part, page), page), page
+        )
+    ]
 
 
 def restore_stub_header(data, page):
@@ -898,7 +930,11 @@ def extract_layout_tables(source, indices, models, pages, native_extractor):
                 )
                 if table is None:
                     model = adapt_table(prediction, pages[index])
-                    table = prefer_native(model, native[index])
+                    from physical_proof import recover as recover_verified_grid
+
+                    table = recover_verified_grid(model, native[index], pages[index], source)
+                    if table is None:
+                        table = prefer_native(model, native[index])
             except LayoutError as error:
                 table = (
                     recover_ruled_prediction(prediction, pages[index], native[index])
@@ -914,6 +950,8 @@ def extract_layout_tables(source, indices, models, pages, native_extractor):
             cell_count += len(table["widths"]) * len(table["heights"])
             if cell_count > 250000:
                 raise LayoutError("The extracted tables exceed the cell budget.")
+            if "parallel_header_top" in prediction:
+                table = dict(table, parallel_header_top=prediction["parallel_header_top"])
             grouped[index].append(table)
     # Recover additional physical tables even when a page already has a model
     # table. Require a dense closed grid, a textual first row and no overlap.
@@ -937,6 +975,8 @@ def extract_layout_tables(source, indices, models, pages, native_extractor):
             grouped[index].append(dict(table, method="ruled-recovery"))
     from layout_regions import recover_regions
 
+    from layout_code_pairs import recover as recover_code_pairs
+
     region_budget = 2
     for index in indices:
         if grouped[index] or region_budget <= 0:
@@ -953,6 +993,8 @@ def extract_layout_tables(source, indices, models, pages, native_extractor):
     from layout_dense_rows import recover as recover_dense_rows, replace_fragments
 
     for index in indices:
+        if len(grouped[index]) == 1:
+            grouped[index] = [recover_code_pairs(grouped[index][0], pages[index], source)]
         grouped[index] = replace_fragments(
             grouped[index], recover_dense_rows(pages[index])
         )
@@ -966,5 +1008,7 @@ def extract_layout_tables(source, indices, models, pages, native_extractor):
     ):
         raise LayoutError("The extracted tables exceed the cell budget.")
     for tables in grouped.values():
-        tables.sort(key=lambda t: (t["bbox"][1], t["bbox"][0]))
+        tables.sort(key=lambda t: (t.get("parallel_header_top", t["bbox"][1]), t["bbox"][0]))
+        for table in tables:
+            table.pop("parallel_header_top", None)
     return dict(grouped)

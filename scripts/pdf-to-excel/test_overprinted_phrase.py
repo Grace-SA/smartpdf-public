@@ -71,3 +71,47 @@ class OverprintedPhraseTests(unittest.TestCase):
                 c["text"] for c in table["cells"] if (c["r"], c["c"]) == (1, 0)
             )
             self.assertEqual(value, "A B C D E")
+
+
+class WrappedCompoundTests(unittest.TestCase):
+    def test_only_complete_native_compounds_on_the_same_page_join(self):
+        from source_phrases import join_attested_compounds
+        from unittest.mock import Mock
+
+        page = Mock()
+        page.extract_words.return_value = [
+            {"text": "(re-tested),"}, {"text": "x-extra-large"}
+        ]
+        table = {"cells": [{"text": "Re-\nTested"}, {"text": "extra-\nlarge"},
+                           {"text": "A-\n007"}, {"text": "no-\nmatch"}]}
+        join_attested_compounds(table, page)
+        self.assertEqual([cell["text"] for cell in table["cells"]],
+                         ["Re-Tested", "extra-\nlarge", "A-\n007", "no-\nmatch"])
+
+
+class MacRomanLigatureTests(unittest.TestCase):
+    def glyphs(self, ligature, blank_x):
+        chars = []
+        for char, left, width in [("A", 0, 5), (ligature, 5, 7),
+                                  (" ", blank_x, 2), ("x", 12, 5)]:
+            chars.append(dict(text=char, x0=left, x1=left + width, top=0,
+                              bottom=10, doctop=0, upright=True))
+        return chars
+
+    def test_source_owned_ligature_and_enclosed_blank(self):
+        from source_phrases import restore_macroman_ligatures
+
+        for glyph, mistaken, expected in [("ﬁ", "Þ", "fi"), ("ﬂ", "ß", "fl")]:
+            chars = self.glyphs(glyph, 8)
+            self.assertEqual(restore_macroman_ligatures(f"A{mistaken} x", chars),
+                             f"A{expected}x")
+            self.assertIsNone(restore_macroman_ligatures(f"A{mistaken} y", chars))
+            self.assertIsNone(restore_macroman_ligatures(f"A{mistaken} x 0", chars))
+
+    def test_preserve_real_space_and_literal_thorn(self):
+        from source_phrases import restore_macroman_ligatures
+
+        chars = self.glyphs("ﬁ", 12)
+        chars[-1].update(x0=14, x1=19)
+        self.assertEqual(restore_macroman_ligatures("AÞ x", chars), "Afi x")
+        self.assertIsNone(restore_macroman_ligatures("AÞ x", self.glyphs("Þ", 8)))

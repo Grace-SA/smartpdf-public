@@ -118,3 +118,48 @@ class FallbackTests(unittest.TestCase):
                 with self.assertRaises(Rejected):
                     ocr.recognize(image, 612, 792)
                 self.assertEqual(call.call_count, 1)
+
+    def test_cpu_candidate_falls_back_only_after_local_refusal(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(
+            os.environ, PDFWORD_MODEL_ROOT=tmp, PDFWORD_OCR_PYTHON="python"
+        ):
+            root = Path(tmp)
+            page = root / "page.png"
+            ocr = OCR(root, cancel=root / "cancel", engine="tesseract-oxr")
+            text = [{"kind": "paragraph", "text": "00123"}]
+            with patch("cpu_ocr.recognize", return_value=text), patch.object(ocr, "_recognize") as strong:
+                self.assertEqual(ocr.recognize(page, 100, 100), text)
+                self.assertTrue(ocr.last_native_coordinates)
+                strong.assert_not_called()
+            with patch("cpu_ocr.recognize", side_effect=Rejected("Uncertain")), patch.object(
+                ocr, "_recognize", return_value=[{"kind": "table"}]
+            ) as strong:
+                self.assertEqual(ocr.recognize(page, 100, 100), [{"kind": "table"}])
+                self.assertEqual(ocr.last_engine, "oxr")
+                self.assertEqual(strong.call_args.args[3], "oxr")
+                self.assertLessEqual(strong.call_args.args[4], 120)
+                (root / "cancel").touch()
+                with self.assertRaisesRegex(Rejected, "cancelled"):
+                    ocr.recognize(page, 100, 100)
+                self.assertEqual(strong.call_count, 1)
+
+
+class GridRouteTests(unittest.TestCase):
+    def test_opt_in_uses_separate_raster_and_mixed_content_remains_on_strong_engine(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            ocr = OCR(folder, engine="tesseract-oxr")
+            ocr.python, ocr.model_root = "python", temp
+            raw, grid = folder / "full.png", folder / "grid.png"
+            verified = [{"kind": "table", "source": "verified-grid"}]
+            with patch("cpu_ocr.recognize", side_effect=Rejected("uncertain")), \
+                 patch.object(ocr, "_verified_grid", return_value=verified) as reader, \
+                 patch.object(ocr, "_recognize", return_value=[{"kind": "paragraph"}]) as strong:
+                self.assertEqual(ocr.recognize(raw, 400, 600, grid_image=grid), verified)
+                self.assertEqual(reader.call_args.args[:3], (grid, 400, 600))
+                self.assertEqual(ocr.last_engine, "verified-grid")
+                self.assertFalse(strong.called)
+                self.assertEqual(ocr.recognize(raw, 400, 600, complex_layout=True),
+                                 [{"kind": "paragraph"}])
+                self.assertEqual(reader.call_count, 1)
+                self.assertEqual(ocr.last_engine, "oxr")

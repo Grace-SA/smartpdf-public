@@ -252,6 +252,13 @@ _ocr = None
 
 
 def scan_tables(page):
+    if visible_area(page) * 4 > 20_000_000:
+        raise ConversionError("The scanned page is too large for OCR.")
+    return scan_image_tables(page.to_image(resolution=144).original)
+
+
+def scan_image_tables(image):
+    """Detect ruled tables on a 144 dpi source raster."""
     global _ocr
     try:
         import cv2, numpy as np
@@ -263,9 +270,7 @@ def scan_tables(page):
         raise ConversionError(
             "This page needs OCR, which is unavailable on this server."
         )
-    if visible_area(page) * 4 > 20_000_000:
-        raise ConversionError("The scanned page is too large for OCR.")
-    im = np.asarray(page.to_image(resolution=144).original.convert("RGB"))
+    im = np.asarray(image.convert("RGB"))
     if _ocr is None:
         _ocr = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=2)
     result, _ = _ocr(im)
@@ -921,6 +926,10 @@ def convert_pages(source, output, selected, count, layout, ocr):
                     if sizes:
                         t["fontSize"] = max(6, min(14, median(sizes)))
                 apply_source_typography(t, page)
+                if not image_only and not page.rotation and index + 1 not in ocr_pages:
+                    from source_phrases import join_attested_compounds
+
+                    join_attested_compounds(t, page)
                 view = visible_box(page)
                 t["sourcePageOrientation"] = (
                     "landscape" if view[2] - view[0] > view[3] - view[1] else "portrait"

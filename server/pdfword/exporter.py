@@ -139,7 +139,8 @@ def add_table(document, block, width, existing=None):
     # Word expands even a fixed grid to fit its default 5.4pt cell margins.
     # Fine subdivisions of merged cells can therefore push a table off-page.
     # Reserve 2pt for minimum content and borders and bound horizontal padding.
-    padding = max(0, min(20, int((min(column_widths) * 20 - 40) / 2)))
+    measured_grid = block.get("source") == "verified-grid"
+    padding = 0 if measured_grid else max(0, min(20, int((min(column_widths) * 20 - 40) / 2)))
     props = table._tbl.tblPr
     margins = props.find(qn("w:tblCellMar"))
     if margins is not None:
@@ -173,7 +174,8 @@ def add_table(document, block, width, existing=None):
         cell = grid[(c["row"] + offset) * block["cols"] + c["col"]]
         cell.text = ""
         cell.paragraphs[0].clear()
-        run_text(
+        write_cell = plain_run if measured_grid else run_text
+        write_cell(
             cell.paragraphs[0],
             c["text"],
             {"size": c.get("size", 10), "bold": c.get("bold", c.get("header", False)), "font": c.get("font")},
@@ -182,6 +184,18 @@ def add_table(document, block, width, existing=None):
         cell.paragraphs[0].paragraph_format.space_before = Pt(0)
         cell.paragraphs[0].paragraph_format.line_spacing = 1
         cell.paragraphs[0].paragraph_format.widow_control = False
+        if measured_grid and c["text"]:
+            paragraph = cell.paragraphs[0]
+            for run in paragraph.runs:
+                run.font.name = "Noto Sans SC"
+                if c["ink_stretch"] != 100:
+                    stretch = OxmlElement("w:w")
+                    stretch.set(qn("w:val"), str(c["ink_stretch"]))
+                    run._element.get_or_add_rPr().insert_element_before(stretch, "w:sz", "w:szCs")
+            paragraph.paragraph_format.left_indent = Pt(c["ink_left"])
+            # Native Office/forward rendering of the pinned CJK face reserves
+            # 0.43 em below the baseline in an exact-height editable line.
+            paragraph.paragraph_format.line_spacing = Pt(c["ink_baseline"] + 0.43 * c["size"])
         # Decorative bands can be much shorter than a normal text line. Keep
         # their measured minimum height without imposing a 6pt empty glyph.
         if block.get("row_heights") and not c["text"] and not c.get("content"):
@@ -207,7 +221,9 @@ def add_table(document, block, width, existing=None):
         if block.get("row_heights"):
             from docx.enum.table import WD_ROW_HEIGHT_RULE
             table.rows[c["row"]+offset].height = Pt(block["row_heights"][c["row"]])
-            table.rows[c["row"]+offset].height_rule = WD_ROW_HEIGHT_RULE.AT_LEAST
+            table.rows[c["row"]+offset].height_rule = (
+                WD_ROW_HEIGHT_RULE.EXACTLY if measured_grid else WD_ROW_HEIGHT_RULE.AT_LEAST
+            )
     for row in table.rows:
         props = row._tr.get_or_add_trPr()
         if props.find(qn("w:cantSplit")) is None:
@@ -372,6 +388,13 @@ def export_word(model, destination, assets):
                     text.append(block["text"])
         width = page["width"] - 2 * margin
         height = page["height"] - 2 * margin
+        if len(body) == 1 and body[0].get("source") == "verified-grid":
+            left, top, right, _ = body[0]["bbox"]
+            section.left_margin = Pt(left)
+            section.right_margin = Pt(page["width"] - right)
+            section.top_margin = Pt(top)
+            section.bottom_margin = Pt(0)
+            width = right - left
         marked = False
         column_break = False
         from form_rows import inline_rows

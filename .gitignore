@@ -60,6 +60,7 @@ private-samples/
 /docs/*
 !/docs/pdf-to-ppt-stirling-only.md
 !/docs/requirements-v1.1.md
+!/docs/office-quality-recovery.md
 !/docs/dependency-licenses.json
 !/docs/repository-workflow.md
 !/docs/m9-report.md
@@ -164,3 +165,9 @@ private-samples/
 !/docs/pdf-to-ppt-quality-round5-2026-11-13.md
 !/docs/pdf-to-ppt-quality-round6-7-2026-11-13.md
 !/docs/pdf-to-ppt-quality-round8-11-2026-11-13.md
+
+# Reviewed text-only synthetic recognition pilot. Keep all outputs outside Git.
+!/scripts/recognition-pilot/
+/scripts/recognition-pilot/*
+!/scripts/recognition-pilot/*.py
+!/scripts/recognition-pilot/README.md

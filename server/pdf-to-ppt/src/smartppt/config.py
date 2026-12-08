@@ -23,6 +23,7 @@ class Settings:
     oxr_python: str = field(default_factory=lambda: os.getenv('SMARTPPT_OXR_PYTHON', ''))
     oxr_runner: str = field(default_factory=lambda: os.getenv('SMARTPPT_OXR_RUNNER', ''))
     renderer_path: str = field(default_factory=lambda: os.getenv('SMARTPPT_RENDERER', ''))
+    forward_font_profile: bool = field(default_factory=lambda: os.getenv('SMARTPPT_FORWARD_FONT_PROFILE') == '1')
 
     @property
     def local_ocr_available(self):
