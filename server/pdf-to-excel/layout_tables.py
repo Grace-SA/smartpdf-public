@@ -975,6 +975,8 @@ def extract_layout_tables(source, indices, models, pages, native_extractor):
             grouped[index].append(dict(table, method="ruled-recovery"))
     from layout_regions import recover_regions
 
+    from layout_code_pairs import recover as recover_code_pairs
+
     region_budget = 2
     for index in indices:
         if grouped[index] or region_budget <= 0:
@@ -991,6 +993,8 @@ def extract_layout_tables(source, indices, models, pages, native_extractor):
     from layout_dense_rows import recover as recover_dense_rows, replace_fragments
 
     for index in indices:
+        if len(grouped[index]) == 1:
+            grouped[index] = [recover_code_pairs(grouped[index][0], pages[index], source)]
         grouped[index] = replace_fragments(
             grouped[index], recover_dense_rows(pages[index])
         )
