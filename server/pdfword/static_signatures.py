@@ -11,20 +11,28 @@ from model import Rejected
 NOTICE = "Signature appearance retained. The Word file does not retain PDF signature verification."
 
 
-def signature_widgets(reader):
+def signature_widgets(reader, *, detached=False):
     try:
-        return _signature_widgets(reader)
+        return _signature_widgets(reader, detached)
     except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
         return set()
 
 
-def _signature_widgets(reader):
+def _signature_widgets(reader, detached):
     form = reader.trailer['/Root'].get('/AcroForm')
-    if not form:
+    if form:
+        form = form.get_object()
+        if form.get('/XFA') or form.get('/NeedAppearances'):
+            return set()
+        fields = form.get('/Fields', [])
+    elif detached:
+        # Page extraction can retain a printed signature widget without its
+        # form catalog. Only the review renderer may display that appearance.
+        fields = [a for page in reader.pages for a in page.get('/Annots', [])
+                  if a.get_object().get('/Subtype') == '/Widget']
+    else:
         return set()
-    form = form.get_object()
-    fields = form.get('/Fields', [])
-    if not fields or len(fields) > 16 or form.get('/XFA') or form.get('/NeedAppearances'):
+    if not 1 <= len(fields) <= 16:
         return set()
     approved = set()
     for ref in fields:

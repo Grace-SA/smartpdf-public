@@ -58,14 +58,23 @@ def run(directory):
                 cancel=cancel,
                 progress=lambda value: emit(**value),
             )
-        except Rejected:
-            settings = directory / "options.json"
-            if (cancel.exists() or not os.environ.get("PDFWORD_AI_SOCKET")
-                    or not settings.exists()
-                    or json.loads(settings.read_text()).get("cloudRecognition") is not True):
+        except Rejected as original:
+            if cancel.exists():
                 raise
-            from scan_reader import convert_scan
-            report = convert_scan(directory / "input.pdf", directory / "output.docx", cancel)
+            from section_review import review_document
+            settings = directory / "options.json"
+            consented = (os.environ.get("PDFWORD_AI_SOCKET") and settings.exists()
+                         and json.loads(settings.read_text()).get("cloudRecognition") is True)
+            if consented:
+                from scan_reader import convert_scan
+                report = convert_scan(directory / "input.pdf", directory / "output.docx", cancel)
+            else:
+                try:
+                    report = review_document(directory / "input.pdf", directory / "output.docx", cancel)
+                except Rejected:
+                    if cancel.exists():
+                        raise
+                    raise original
         if cancel.exists():
             raise Rejected("Conversion cancelled.")
         (directory / "expected.json").write_text(json.dumps(report))

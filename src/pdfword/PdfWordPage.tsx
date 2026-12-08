@@ -600,11 +600,23 @@ export function PdfWordPage() {
                     : "Download Word"}
                 </a>
               </div>
-              {isReviewCopy(job?.warnings) && (
+              {job?.warnings?.some((message) =>
+                message.includes(
+                  "Editable reading-order draft with printed page references.",
+                ),
+              ) ? (
                 <p>
-                  Compare names, numbers, formatting and tables with the
-                  original PDF before using this copy.
+                  The text and tables are editable and may span more pages.
+                  Check yellow text and orange outlines against the printed
+                  references included in the Word file.
                 </p>
+              ) : (
+                isReviewCopy(job?.warnings) && (
+                  <p>
+                    Compare names, numbers, formatting and tables with the
+                    original PDF before using this copy.
+                  </p>
+                )
               )}
               {job?.warnings?.some((message) =>
                 message.startsWith("Text highlighted in yellow"),

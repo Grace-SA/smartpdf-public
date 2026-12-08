@@ -81,6 +81,24 @@ def body_for(model, message):
             "for any table, illustration, overprint, nonliteral symbol, diagram or unrepresented content. "
             "Mark unclear lines uncertain. Do not guess."
         )
+    elif message["mode"] == "word-sections" and type(message["count"]) is int and message["count"] == 0:
+        block = fields(dict(
+            kind=dict(type="string", enum=["prose", "heading", "table", "figure"]),
+            box=dict(type="array", items=dict(type="integer"), minItems=4, maxItems=4),
+            text=dict(type="string"), rows=dict(type="array", items=strings),
+        ))
+        schema = fields(dict(blocks=dict(type="array", items=block)))
+        prompt = (
+            "Transcribe all visible print into editable reading order. Use one prose block per "
+            "paragraph, separate columns in their natural reading order, and include headers, "
+            "footers, notes, superscript numbers, bullets and captions. Give each block a tight "
+            "box [left,top,right,bottom] in normalized 0..1000 page coordinates. Copy text "
+            "literally, preserving punctuation, numbers, printed hyphens, and URLs. Do not add "
+            "markdown. For a table give rectangular rows of exact cell strings including the "
+            "headers and blank cells; leave text empty. For other blocks rows is empty. A "
+            "signature, illustration or unreadable region is a figure with empty text/rows. "
+            "Never reconstruct missing words. Return only the required fields."
+        )
     elif message["mode"] == "rows":
         schema = fields(
             dict(
@@ -238,6 +256,8 @@ def read_one(model, msg, key, ledger_path, cap):
             for p in m.get("content", [])
             if p.get("type") == "output_text"
         ]
+        if answer.get("status") == "incomplete" and msg["mode"] == "word-sections":
+            return None
         if answer.get("status") != "completed" or len(parts) != 1:
             raise ValueError("Incomplete recognition")
         return json.loads(parts[0]["text"])

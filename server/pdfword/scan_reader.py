@@ -278,16 +278,15 @@ def scanned_page(page, destination, cancel):
 def convert_scan(source, destination, cancel):
     from worker import preflight
 
-    preflight(source)
+    preflight(source, review_signatures=True)
     reader = PdfReader(source, strict=True)
     root = reader.trailer["/Root"]
     if any(
         key in root
         for key in ("/AcroForm", "/AA", "/OCProperties", "/OpenAction", "/Names")
     ) or any(p.get("/Annots") or p.get("/AA") for p in reader.pages):
-        raise Rejected(
-            "Interactive content, layers or a signature require review before visual transcription."
-        )
+        from section_review import review_document
+        return review_document(source, destination, cancel, cloud=True)
     tables = 0
     warnings = [NOTICE]
     assembled = None

@@ -1,0 +1,146 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import patch
+import os
+
+from docx import Document
+from docx.oxml.ns import qn
+from PIL import Image
+from pypdf import PdfReader, PdfWriter
+from pypdf.generic import NameObject
+from reportlab.pdfgen.canvas import Canvas
+
+from model import Rejected
+from section_review import review_document, validated, visual_sections, write_page
+
+
+class SectionReviewTests(TestCase):
+    def test_invalid_geometry_and_empty_tables_cannot_count_as_editable(self):
+        size = (220, 320)
+        for box in ([-1, 20, 40, 50], [10, 30, 5, 90], [10, 30, 40, 1200]):
+            self.assertEqual(
+                validated(
+                    dict(blocks=[dict(kind="prose", text="71.20", rows=[], box=box)]),
+                    size,
+                ),
+                [],
+            )
+        self.assertEqual(
+            validated(
+                dict(
+                    blocks=[
+                        dict(
+                            kind="table", text="", rows=[["", ""]], box=[10, 20, 50, 90]
+                        )
+                    ]
+                ),
+                size,
+            ),
+            [],
+        )
+        self.assertEqual(
+            validated(
+                dict(
+                    blocks=[
+                        dict(kind="heading", text="", rows=[], box=[10, 20, 50, 90])
+                    ]
+                ),
+                size,
+            ),
+            [],
+        )
+        with self.assertRaises(Rejected):
+            write_page(
+                Document(),
+                0,
+                [dict(kind="figure", review=True, box=(1, 1, 10, 10))],
+                Image.new("RGB", size),
+                size,
+            )
+
+    def test_local_pages_keep_actual_characters_and_reference_without_provider(self):
+        with TemporaryDirectory() as td:
+            src, out = Path(td) / "in.pdf", Path(td) / "out.docx"
+            canvas = Canvas(str(src), pagesize=(300, 320))
+            for line in ["Ticket 001407", "Decimal 3.20"]:
+                canvas.line(40, 230, 225, 230)
+                canvas.drawString(40, 200, line)
+                canvas.showPage()
+            canvas.save()
+            with patch(
+                "visual_client.read_image",
+                side_effect=AssertionError("unexpected external read"),
+            ):
+                result = review_document(src, out, None)
+            self.assertEqual((result["images"], result["pages"]), (2, 2))
+            doc = Document(out)
+            self.assertEqual(len(doc.inline_shapes), 2)
+            lines = [p.text for p in doc.paragraphs]
+            self.assertIn("Ticket 001407", lines)
+            self.assertIn("Decimal 3.20", lines)
+            self.assertEqual(
+                [n.get(qn("w:name")) for n in doc.element.xpath(".//w:bookmarkStart")],
+                ["smartpdf_page_1", "smartpdf_page_2"],
+            )
+
+    def test_rectangular_occlusion_cannot_reveal_hidden_text(self):
+        with TemporaryDirectory() as td:
+            src, out = Path(td) / "in.pdf", Path(td) / "out.docx"
+            canvas = Canvas(str(src), pagesize=(300, 320))
+            canvas.drawString(40, 200, "Covered number 001040")
+            canvas.rect(35, 195, 185, 22, fill=True)
+            canvas.save()
+            with self.assertRaises(Rejected):
+                review_document(src, out, None)
+            self.assertFalse(out.exists())
+
+    def test_link_action_is_rejected_before_cloud_read(self):
+        with TemporaryDirectory() as td:
+            path = Path(td)
+            c = Canvas(str(path / "original.pdf"), pagesize=(300, 320))
+            c.drawString(30, 200, "See footnote")
+            c.linkURL("https://example.org", (30, 190, 100, 207))
+            c.save()
+            w = PdfWriter(clone_from=path / "original.pdf")
+            w.pages[0]["/Annots"][0].get_object()["/A"][NameObject("/S")] = NameObject(
+                "/Launch"
+            )
+            w.write(path / "interactive.pdf")
+            with (
+                patch(
+                    "visual_client.read_image",
+                    side_effect=AssertionError("unexpected read"),
+                ),
+                self.assertRaises(Rejected),
+            ):
+                review_document(
+                    path / "interactive.pdf", path / "out.docx", None, cloud=True
+                )
+
+    def test_unconfirmed_text_is_located_on_the_reference(self):
+        import pdfplumber
+
+        with TemporaryDirectory() as td:
+            src = Path(td) / "test.pdf"
+            c = Canvas(str(src), pagesize=(300, 320))
+            c.drawString(30, 200, "Ticket 0042")
+            c.save()
+            invent = dict(
+                kind="prose",
+                text="A completely different statement",
+                rows=[],
+                box=[80, 320, 550, 450],
+            )
+            with (
+                pdfplumber.open(src) as pdf,
+                patch.dict(os.environ, PDFWORD_AI_SOCKET="test"),
+                patch(
+                    "visual_client.read_image",
+                    return_value=[None, dict(blocks=[invent])],
+                ),
+            ):
+                blocks = visual_sections(
+                    pdf.pages[0], Image.new("RGB", (300, 320)), None
+                )
+            self.assertTrue(all(b["kind"] == "figure" for b in blocks))

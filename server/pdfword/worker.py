@@ -25,7 +25,7 @@ from text_coverage import check_coverage, editable_block_text, editable_source_t
 from native_margins import numeric_margin, upright_margin_words
 
 
-def preflight(source):
+def preflight(source, *, review_signatures=False):
     if not 0 < source.stat().st_size <= 30 * 1024**2:
         raise Rejected("Choose a PDF under 30 MiB.")
     reader = PdfReader(source, strict=True)
@@ -37,7 +37,7 @@ def preflight(source):
     form = root.get("/AcroForm")
     form = form.get_object() if hasattr(form, "get_object") else form
     from static_signatures import signature_widgets
-    signatures = signature_widgets(reader)
+    signatures = signature_widgets(reader, detached=review_signatures)
     action = root.get("/OpenAction")
     action = action.get_object() if hasattr(action, "get_object") else action
     # A destination array merely sets the opening view. It is not executable content.

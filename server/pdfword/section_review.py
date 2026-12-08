@@ -1,0 +1,717 @@
+"""Reflow editable content and attach the printed page for checking disputed regions."""
+
+from collections import Counter
+from contextlib import closing, ExitStack
+from difflib import SequenceMatcher
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import math
+import os
+import re
+
+from docx import Document
+from docx.enum.text import WD_COLOR_INDEX
+from docx.shared import Inches, Pt
+from PIL import ImageDraw
+import pdfplumber
+import pypdfium2 as pdfium
+from pypdf import PdfReader, PdfWriter
+
+from exporter import mark
+from model import Rejected
+from verified_prose import check_page_fonts, visible_print
+
+LOCAL = "Native layout review copy."
+CLOUD = "AI transcription review copy."
+
+
+def normalized(value):
+    return " ".join(value.split())
+
+
+def compact(value):
+    return "".join(value.split())
+
+
+def page_image(page, *, annotations=True):
+    width, height = page.get_size()
+    if not all(72 <= val <= 1584 for val in (width, height)):
+        raise Rejected("The page dimensions need separate review.")
+    scale = min(2, math.sqrt(4_000_000 / (width * height)))
+    with closing(page.render(scale=scale, draw_annots=annotations)) as bitmap:
+        return bitmap.to_pil().convert("RGB")
+
+
+def contains(outer, inner):
+    return all(
+        (
+            outer[0] <= inner[0],
+            outer[1] <= inner[1],
+            outer[2] >= inner[2],
+            outer[3] >= inner[3],
+        )
+    )
+
+
+def point_in(box, x, y):
+    return box[0] <= x < box[2] and box[1] <= y < box[3]
+
+
+def overlapping_lines(page, native):
+    """Keep only spatially corroborated PDFium lines in an overprinted page."""
+    blocks = []
+    with closing(native.get_textpage()) as tp:
+        line = []
+
+        def finish():
+            if not line:
+                return
+            literal = "".join(s for s, _ in line).strip()
+            bounds = [rect for s, rect in line if not s.isspace()]
+            if not bounds or not literal.isprintable():
+                line.clear()
+                return
+            box = (
+                min(v[0] for v in bounds),
+                min(v[1] for v in bounds),
+                max(v[2] for v in bounds),
+                max(v[3] for v in bounds),
+            )
+            l, t, r, b = box
+            # Use the original drawing order to corroborate the line. It can
+            # contain extra copies when text was printed twice at nearly the
+            # same position. Never fill a missing character from another line.
+            nearby = "".join(
+                g["text"]
+                for g in page.chars
+                if point_in(
+                    (l - 2, t - 2, r + 2, b + 2),
+                    (g["x0"] + g["x1"]) / 2,
+                    (g["top"] + g["bottom"]) / 2,
+                )
+            )
+            ok = bool(compact(literal)) and compact(literal) in compact(nearby)
+            blocks.append(
+                dict(
+                    kind="prose" if ok else "figure",
+                    text=literal if ok else "",
+                    box=box,
+                    review=True,
+                )
+            )
+            line.clear()
+
+        for i in range(tp.count_chars()):
+            value = chr(pdfium.raw.FPDFText_GetUnicode(tp, i))
+            if value in "\r\n":
+                finish()
+            else:
+                l, b, r, t = tp.get_charbox(i)
+                line.append((value, (l, page.height - t, r, page.height - b)))
+        finish()
+    if not any(b["kind"] == "prose" for b in blocks):
+        raise Rejected("No independent native text could be recovered.")
+    physical = []
+    for b in sorted(blocks, key=lambda row: (row["box"][1], row["box"][0])):
+        overlap = next(
+            (entry for entry in physical if box_overlap(entry["box"], b["box"]) >= 0.7),
+            None,
+        )
+        if overlap is None:
+            physical.append(b)
+        elif overlap.get("text") != b.get("text"):
+            overlap.update(kind="figure", text="", review=True)
+    return physical
+
+
+def native_sections(page, native, source_page):
+    # Confirm visible ink before using ANY string from a local PDF text layer.
+    # If the independent readers disagree, no source-layer text is exported.
+    try:
+        visible_print(native)
+    except ValueError as exc:
+        raise Rejected(
+            "The native text could not be matched to the visible page."
+        ) from exc
+    try:
+        check_page_fonts(
+            source_page,
+            set(),
+            identity_reference=os.environ.get("PDFWORD_REFERENCE_GLYPHS"),
+        )
+        unknown_font = False
+    except ValueError:
+        unknown_font = True
+    page = page.dedupe_chars(tolerance=0.05)
+    chars = page.chars
+    if not 1 <= len(chars) <= 25000 or any(
+        not c["upright"] or not c["text"].isprintable() for c in chars
+    ):
+        raise Rejected("The page contains unsupported native text.")
+    with closing(native.get_textpage()) as tp:
+        literal = tp.get_text_bounded()
+    if Counter(compact(literal)) != Counter(compact("".join(g["text"] for g in chars))):
+        return overlapping_lines(page, native)
+    tables = [
+        t
+        for t in page.find_tables()
+        if 2 <= len(t.columns) <= 32 and 2 <= len(t.rows) <= 100
+    ]
+    tables = [
+        t
+        for t in tables
+        if not any(t != u and contains(t.bbox, u.bbox) for u in tables)
+    ]
+    if len(tables) > 16:
+        raise Rejected("The page has too many independent grids.")
+    remaining = set(range(len(chars)))
+    blocks = []
+
+    def extract(area):
+        inside = [
+            i
+            for i in sorted(remaining)
+            if point_in(
+                area,
+                (chars[i]["x0"] + chars[i]["x1"]) / 2,
+                (chars[i]["top"] + chars[i]["bottom"]) / 2,
+            )
+        ]
+        ids = {id(chars[i]) for i in inside}
+        remaining.difference_update(inside)
+        region = page.filter(lambda obj: id(obj) in ids)
+        return region.extract_text() or ""
+
+    for table in tables:
+        xs = sorted({x for cell in table.cells for x in (cell[0], cell[2])})
+        ys = sorted({y for cell in table.cells for y in (cell[1], cell[3])})
+        if len(xs) != len(table.columns) + 1 or len(ys) != len(table.rows) + 1:
+            raise Rejected(
+                "The original grid does not have unambiguous cell boundaries."
+            )
+        rows = [["" for _ in xs[1:]] for _ in ys[1:]]
+        checks = [[False for _ in xs[1:]] for _ in ys[1:]]
+        merges = []
+        for cell in table.cells:
+            l, t, r, b = cell
+            i, j = ys.index(t), xs.index(l)
+            rows[i][j] = extract(cell)
+            with closing(native.get_textpage()) as tp:
+                witness = tp.get_text_bounded(l, page.height - b, r, page.height - t)
+            checks[i][j] = unknown_font or normalized(witness) != normalized(rows[i][j])
+            if (ys.index(b), xs.index(r)) != (i + 1, j + 1):
+                merges.append((i, j, ys.index(b) - 1, xs.index(r) - 1))
+        blocks.append(
+            dict(
+                kind="table",
+                box=table.bbox,
+                rows=rows,
+                merges=merges,
+                cell_review=checks,
+                review=unknown_font,
+            )
+        )
+    ids = {id(chars[i]) for i in remaining}
+    leftovers = page.filter(lambda obj: id(obj) in ids)
+    for line in leftovers.extract_text_lines():
+        blocks.append(
+            dict(
+                kind="prose",
+                text=line["text"],
+                box=tuple(line[k] for k in ("x0", "top", "x1", "bottom")),
+                review=unknown_font,
+            )
+        )
+    blocks.sort(key=lambda b: (b["box"][1], b["box"][0]))
+    emitted = "".join(
+        b.get("text", "") + "".join(map("".join, b.get("rows", []))) for b in blocks
+    )
+    if Counter(compact(literal)) != Counter(compact(emitted)):
+        raise Rejected("Editable content does not account for every printed character.")
+    return blocks
+
+
+def box_overlap(a, b):
+    area = max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(
+        0, min(a[3], b[3]) - max(a[1], b[1])
+    )
+    return area / max(
+        1, min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+    )
+
+
+def validated(answer, size):
+    if (
+        not isinstance(answer, dict)
+        or not isinstance(answer.get("blocks"), list)
+        or not 1 <= len(answer["blocks"]) <= 120
+    ):
+        return []
+    blocks = []
+    for block in answer["blocks"]:
+        if not isinstance(block, dict):
+            return []
+        kind, box, txt, rows = (block.get(k) for k in ("kind", "box", "text", "rows"))
+        if (
+            kind not in ("prose", "heading", "table", "figure")
+            or not isinstance(box, list)
+            or len(box) != 4
+            or any(type(n) is not int or not 0 <= n <= 1000 for n in box)
+            or box[2] <= box[0]
+            or box[3] <= box[1]
+            or not isinstance(txt, str)
+            or len(txt) > 10000
+            or not isinstance(rows, list)
+            or len(rows) > 150
+        ):
+            return []
+        if kind == "table":
+            if (
+                txt
+                or not rows
+                or not any(
+                    isinstance(row, list)
+                    and any(isinstance(v, str) and v.strip() for v in row)
+                    for row in rows
+                )
+                or not all(
+                    isinstance(row, list)
+                    and 1 <= len(row) <= 32
+                    and len(row) == len(rows[0])
+                    and all(
+                        isinstance(v, str)
+                        and len(v) < 2000
+                        and normalized(v).isprintable()
+                        for v in row
+                        if v
+                    )
+                    and all(isinstance(v, str) for v in row)
+                    for row in rows
+                )
+            ):
+                return []
+        elif (
+            rows
+            or (kind == "figure" and txt)
+            or (
+                kind != "figure"
+                and (not txt.strip() or not normalized(txt).isprintable())
+            )
+        ):
+            return []
+        blocks.append(
+            dict(
+                kind=kind,
+                text=txt,
+                rows=rows,
+                box=tuple(n * size[i % 2] / 1000 for i, n in enumerate(box)),
+            )
+        )
+    return blocks
+
+
+def lines_in_box(page, box):
+    # Source strings corroborate model output internally. This text is never
+    # used to populate a cloud draft and cannot leak hidden PDF text.
+    l, t, r, b = box
+    region = page.filter(
+        lambda g: (
+            g["object_type"] == "char"
+            and point_in(
+                (l - 1, t - 1, r + 1, b + 1),
+                (g["x0"] + g["x1"]) / 2,
+                (g["top"] + g["bottom"]) / 2,
+            )
+        )
+    )
+    return region.extract_text() or ""
+
+
+def visual_sections(page, image, cancel, *, trusted_native=False):
+    from visual_client import read_image
+
+    if cancel and cancel.exists():
+        raise Rejected("Conversion cancelled.")
+    answers = read_image(
+        "word-sections", image, 0, socket_path=os.environ["PDFWORD_AI_SOCKET"]
+    )
+    readers = [validated(a, (page.width, page.height)) for a in answers]
+    if len(readers) != 2 or not any(readers):
+        raise Rejected("No complete editable reading was available.")
+    # Astra is returned second by the broker. Use a complete reading as the
+    # draft, then compare each group with the other reader and the source.
+    other, blocks = readers
+    if not blocks:
+        blocks, other = other, []
+    for b in blocks:
+        neighbours = [
+            a
+            for a in other
+            if a["kind"] != "figure" and box_overlap(a["box"], b["box"]) >= 0.52
+        ]
+        if b["kind"] == "table":
+            # Agreement on the words does not verify their cell ownership.
+            grids = [
+                t
+                for t in page.find_tables()
+                if box_overlap(t.bbox, b["box"]) >= 0.8
+                and len(t.rows) == len(b["rows"])
+                and len(t.columns) == len(b["rows"][0])
+            ]
+            geometry = grids[0].extract() if len(grids) == 1 else []
+            corroborated = any(a["rows"] == b["rows"] for a in neighbours)
+            b["review"] = not (corroborated and geometry)
+            b["cell_review"] = [
+                [
+                    bool(v)
+                    and (
+                        not corroborated
+                        or not geometry
+                        or normalized(geometry[i][j] or "") != normalized(v)
+                    )
+                    for j, v in enumerate(row)
+                ]
+                for i, row in enumerate(b["rows"])
+            ]
+        elif b["kind"] == "figure":
+            b["review"] = True
+        else:
+            original = normalized(lines_in_box(page, b["box"]))
+            others = normalized(" ".join(a["text"] for a in neighbours))
+            proposed = normalized(b["text"])
+            if trusted_native:
+                # A raised digit can be transcribed as a Unicode superscript.
+                # Write the literal digit with Word superscript formatting only
+                # when the source in this same region confirms that spelling.
+                digits = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "0123456789")
+                if proposed.translate(digits) != proposed and compact(
+                    proposed.translate(digits)
+                ) == compact(original):
+                    b["superscripts"] = True
+            comparison = (
+                proposed.translate(digits) if b.get("superscripts") else proposed
+            )
+            exact_source = bool(original) and comparison == original
+            exact_pair = bool(others) and proposed in others
+            b["review"] = not (exact_source and (exact_pair or trusted_native))
+            # Highlight unmatched words when a second witness actually agrees
+            # with part of the paragraph. Never replace its literal text.
+            if b["review"]:
+                tokens = proposed.split()
+                matches = []
+                for witness in (original,) if trusted_native else (original, others):
+                    m = SequenceMatcher(None, tokens, witness.split(), autojunk=False)
+                    matches.append(
+                        {
+                            i
+                            for a, _, n in m.get_matching_blocks()
+                            for i in range(a, a + n)
+                        }
+                    )
+                if not any(len(v) >= len(tokens) * 0.45 for v in matches):
+                    b["kind"] = "figure"
+                    b["review"] = True
+                    continue
+                common = set.intersection(*matches)
+                b["uncertain_words"] = set(range(len(tokens))) - common
+    for a in other:
+        if not any(box_overlap(a["box"], b["box"]) >= 0.52 for b in blocks):
+            blocks.append(dict(kind="figure", box=a["box"], review=True))
+    # Locate selectable printed regions that neither reader included without
+    # copying their text. Hidden producer marks can only cause a review notice.
+    uncovered = [
+        w
+        for w in page.extract_words()
+        if not any(
+            point_in(
+                (b["box"][0] - 2, b["box"][1] - 2, b["box"][2] + 2, b["box"][3] + 2),
+                (w["x0"] + w["x1"]) / 2,
+                (w["top"] + w["bottom"]) / 2,
+            )
+            for b in blocks
+        )
+    ]
+    for words in group_lines(uncovered):
+        blocks.append(
+            dict(
+                kind="figure",
+                box=(
+                    min(w["x0"] for w in words),
+                    min(w["top"] for w in words),
+                    max(w["x1"] for w in words),
+                    max(w["bottom"] for w in words),
+                ),
+                review=True,
+            )
+        )
+    return blocks
+
+
+def group_lines(words):
+    groups = []
+    for word in sorted(words, key=lambda w: (w["top"], w["x0"])):
+        if not groups or abs(word["top"] - groups[-1][0]["top"]) > 2:
+            groups.append([])
+        groups[-1].append(word)
+    return groups
+
+
+def write_page(doc, index, blocks, im, size):
+    if not any(b["kind"] != "figure" for b in blocks):
+        raise Rejected("No editable content could be recovered.")
+    if index:
+        doc.add_page_break()
+    title = doc.add_paragraph(f"Page {index + 1} · Editable review", style="Heading 1")
+    mark(title, index)
+    doc.add_paragraph(
+        "Compare the editable text with the printed reference. Yellow marks indicate uncertain text or structure. The text follows reading order and may use more pages."
+    )
+    reference = im.copy()
+    draw = ImageDraw.Draw(reference)
+    tables = 0
+    for b in blocks:
+        if b["review"] or any(any(row) for row in b.get("cell_review", [])):
+            l, t, r, end = b["box"]
+            draw.rectangle(
+                (
+                    l * im.width / size[0],
+                    t * im.height / size[1],
+                    r * im.width / size[0],
+                    end * im.height / size[1],
+                ),
+                outline=(202, 92, 0),
+                width=2,
+            )
+        if b["kind"] == "figure":
+            continue
+        if b["kind"] == "table":
+            rows = b["rows"]
+            tab = doc.add_table(len(rows), len(rows[0]))
+            tab.style = "Table Grid"
+            for i, j, k, m in b.get("merges", []):
+                tab.cell(i, j).merge(tab.cell(k, m))
+            for i, row in enumerate(rows):
+                for j, value in enumerate(row):
+                    if not value:
+                        continue
+                    run = tab.cell(i, j).paragraphs[0].add_run(value)
+                    if (
+                        b.get("cell_review", [])[i][j]
+                        if "cell_review" in b
+                        else b["review"]
+                    ):
+                        run.font.highlight_color = WD_COLOR_INDEX.YELLOW
+            tables += 1
+        else:
+            para = doc.add_paragraph(
+                style="Heading 2" if b["kind"] == "heading" else None
+            )
+            if b.get("superscripts"):
+                for literal in re.split(r"([⁰¹²³⁴⁵⁶⁷⁸⁹]+)", b["text"]):
+                    if literal:
+                        raised = literal[0] in "⁰¹²³⁴⁵⁶⁷⁸⁹"
+                        run = para.add_run(
+                            literal.translate(str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "0123456789"))
+                            if raised
+                            else literal
+                        )
+                        run.font.superscript = raised
+                        if b["review"]:
+                            run.font.highlight_color = WD_COLOR_INDEX.YELLOW
+            elif "uncertain_words" in b:
+                for i, word in enumerate(normalized(b["text"]).split()):
+                    run = para.add_run((" " if i else "") + word)
+                    if i in b["uncertain_words"]:
+                        run.font.highlight_color = WD_COLOR_INDEX.YELLOW
+            else:
+                run = para.add_run(b["text"])
+                if b["review"]:
+                    run.font.highlight_color = WD_COLOR_INDEX.YELLOW
+    doc.add_page_break()
+    doc.add_paragraph(f"Page {index + 1} · Printed reference", style="Heading 1")
+    doc.add_paragraph(
+        "Orange outlines identify areas to compare with the original, including any printed content that could not be transcribed."
+    )
+    buf = BytesIO()
+    reference.save(buf, "PNG")
+    if buf.tell() > 8 * 1024**2:
+        raise Rejected("The printed reference exceeds the supported image size.")
+    buf.seek(0)
+    doc.add_picture(buf, width=Inches(min(6.1, 7.3 * im.width / im.height)))
+    return tables
+
+
+def review_document(source, destination, cancel, *, cloud=False):
+    """Use this route only after the original conversion rejected an input."""
+    from worker import preflight
+    from static_signatures import signature_widgets
+    from visual_client import RecognitionUnavailable
+
+    preflight(source, review_signatures=cloud)
+    reader = PdfReader(source, strict=True)
+    root = reader.trailer["/Root"]
+    if any(k in root for k in ("/AA", "/OCProperties", "/Names")):
+        raise Rejected("Layered or interactive documents need separate review.")
+    widgets = signature_widgets(reader, detached=cloud)
+    has_widget = False
+    for pg in reader.pages:
+        for ref in pg.get("/Annots", []):
+            a = ref.get_object()
+            if id(a) in widgets:
+                has_widget = True
+                if not cloud:
+                    raise Rejected("The signature appearance needs visual review.")
+                continue
+            action = a.get("/A")
+            action = action.get_object() if action else {}
+            if (
+                a.get("/Subtype") != "/Link"
+                or a.get("/AA")
+                or action.get("/Next")
+                or action.get("/S") not in (None, "/GoTo", "/URI")
+            ):
+                raise Rejected("An interactive annotation needs separate review.")
+
+    doc = Document()
+    for key, rel in list(doc.part.package.rels.items()):
+        if rel.reltype.endswith("/thumbnail"):
+            del doc.part.package.rels[key]
+    doc.core_properties.author = doc.core_properties.last_modified_by = "SmartPDF"
+    doc.core_properties.title = "Editable review with printed references"
+    num_tables = 0
+    expected_images = 0
+    with ExitStack() as stack:
+        layout_source = stack.enter_context(pdfplumber.open(source))
+        tmp = stack.enter_context(TemporaryDirectory(dir=Path(destination).parent))
+        render_path = source
+        if has_widget and not root.get("/AcroForm"):
+            # A detached read-only widget still has a printable appearance.
+            # Rebind only the preflight-validated fields for the renderer.
+            from pypdf.generic import DictionaryObject, NameObject, ArrayObject
+
+            copy = PdfWriter(clone_from=source)
+            fields = [
+                a
+                for pg in copy.pages
+                for a in pg.get("/Annots", [])
+                if a.get_object().get("/Subtype") == "/Widget"
+            ]
+            copy._root_object[NameObject("/AcroForm")] = DictionaryObject(
+                {NameObject("/Fields"): ArrayObject(fields)}
+            )
+            render_path = Path(tmp) / "printed-form.pdf"
+            copy.write(render_path)
+        original = stack.enter_context(pdfium.PdfDocument(render_path))
+        original.init_forms()
+        for index, src in enumerate(reader.pages):
+            if cancel and cancel.exists():
+                raise Rejected("Conversion cancelled.")
+            with closing(original[index]) as native:
+                image = page_image(native)
+            # Normalize orientation for local readers only after proving the
+            # printed pixels still match. The reference is always the original.
+            wr = PdfWriter()
+            part = wr.add_page(src)
+            if part.rotation:
+                part.transfer_rotation_to_content()
+            single = Path(tmp) / "page.pdf"
+            wr.write(single)
+            with (
+                pdfplumber.open(single) as parsed,
+                pdfium.PdfDocument(single) as working,
+                closing(working[0]) as native,
+            ):
+                pg = layout_source.pages[index] if src.rotation else parsed.pages[0]
+                if cloud:
+                    try:
+                        trusted = False
+                        if not has_widget and (
+                            not src.get("/Annots")
+                            or page_image(native, annotations=False).tobytes()
+                            == image.tobytes()
+                        ):
+                            try:
+                                visible_print(native)
+                                check_page_fonts(
+                                    part,
+                                    set(),
+                                    identity_reference=os.environ.get(
+                                        "PDFWORD_REFERENCE_GLYPHS"
+                                    ),
+                                )
+                                trusted = True
+                            except ValueError:
+                                pass
+                        blocks = visual_sections(
+                            pg, image, cancel, trusted_native=trusted
+                        )
+                        for ref in src.get("/Annots", []):
+                            annot = ref.get_object()
+                            if id(annot) in widgets:
+                                l, b, r, t = map(float, annot["/Rect"])
+                                if src.rotation:
+                                    raise Rejected(
+                                        "A rotated signature appearance needs separate review."
+                                    )
+                                area = (l, pg.height - t, r, pg.height - b)
+                                for block in blocks:
+                                    if box_overlap(area, block["box"]) > 0.65:
+                                        block.update(
+                                            kind="figure", text="", rows=[], review=True
+                                        )
+                    except RecognitionUnavailable as exc:
+                        raise Rejected(str(exc)) from exc
+                else:
+                    if (
+                        not (pg.lines or pg.rects)
+                        or pg.images
+                        or not pg.chars
+                        or page_image(native, annotations=False).tobytes()
+                        != image.tobytes()
+                    ):
+                        raise Rejected("A printed region needs a visual reading.")
+                    blocks = native_sections(pg, native, part)
+                if cancel and cancel.exists():
+                    raise Rejected("Conversion cancelled.")
+                num_tables += write_page(
+                    doc, index, blocks, image, (pg.width, pg.height)
+                )
+                expected_images += 1
+                if (
+                    sum(len(part.blob) for part in doc.part.package.image_parts)
+                    > 28 * 1024**2
+                ):
+                    raise Rejected(
+                        "The combined printed references exceed the output limit."
+                    )
+        final = Path(tmp) / "review.docx"
+        doc.save(final)
+        saved = Document(final)
+        if (
+            len(saved.inline_shapes) != expected_images
+            or len(saved.tables) != num_tables
+        ):
+            raise Rejected(
+                "The printed references and editable tables could not be verified."
+            )
+        if final.stat().st_size > 30 * 1024**2 or (cancel and cancel.exists()):
+            raise Rejected("The document exceeds the result limit or was cancelled.")
+        final.replace(destination)
+    label = CLOUD if cloud else LOCAL
+    warnings = [
+        label
+        + " Editable reading-order draft with printed page references. Compare highlighted text, tables and outlined regions against the original."
+    ]
+    if has_widget:
+        warnings.append(
+            "Compare the signature appearance against the original PDF. A Word draft cannot verify a PDF signature."
+        )
+    return dict(
+        schema=2,
+        engine="section-review",
+        pages=len(reader.pages),
+        tables=num_tables,
+        images=expected_images,
+        warnings=warnings,
+    )
