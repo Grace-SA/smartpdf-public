@@ -225,7 +225,9 @@ def margin_review(sheet, page, destination, cancel, index):
         pg = pdf.pages[0]
         blocks = visual_sections(pg, body, cancel)
         doc = new_review_document()
-        count = write_page(doc, index, blocks, image, (pg.width, pg.height), start_page=False)
+        partial = any(b["kind"] == "figure" for b in blocks)
+        count = write_page(doc, index, blocks, image, (pg.width, pg.height),
+                           start_page=False, image_only_regions=partial)
     # Preserve all original pixels in the isolated band, including adjacent
     # black lettering. Never substitute a generated signature or a guessed name.
     doc.add_paragraph("Printed margin detail · retained as an image")
@@ -234,7 +236,7 @@ def margin_review(sheet, page, destination, cancel, index):
     buf.seek(0)
     doc.add_picture(buf, width=Inches(6.1))
     doc.save(destination)
-    return count, any(b["kind"] == "figure" for b in blocks)
+    return count, partial
 
 
 def needs_section_reading(page):
@@ -263,9 +265,11 @@ def read_complex_page(sheet, page, destination, cancel, index):
     with pdfplumber.open(sheet) as pdf:
         pg = pdf.pages[0]
         blocks = visual_sections(pg, image, cancel)
-        tables = write_page(doc, index, blocks, image, (pg.width, pg.height), start_page=False)
+        partial = any(b["kind"] == "figure" for b in blocks)
+        tables = write_page(doc, index, blocks, image, (pg.width, pg.height),
+                           start_page=False, image_only_regions=partial)
     doc.save(destination)
-    return tables, any(b["kind"] == "figure" for b in blocks)
+    return tables, partial
 
 
 def scanned_page(page, destination, cancel):

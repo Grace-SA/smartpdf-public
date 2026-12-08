@@ -173,3 +173,12 @@ class PrintedPageTests(TestCase):
             self.assertEqual(restore_note_marks(source, result), expected)
             self.assertEqual([v for v, _, raised in result[0]["runs"] if raised],
                              ["32"] if expected else [])
+
+    def test_image_only_regions_label_the_downloaded_page_as_partial(self):
+        doc = Document()
+        blocks = [dict(kind="prose", text="Example", box=(10, 10, 80, 30), review=False),
+                  dict(kind="figure", box=(10, 55, 100, 80), review=True)]
+        write_page(doc, 1, blocks, Image.new("RGB", (200, 200)), (200, 200),
+                   start_page=False, image_only_regions=True)
+        self.assertEqual(doc.paragraphs[0].text, "Page 2 · Partial transcription")
+        self.assertIn("image-only", doc.paragraphs[1].text)

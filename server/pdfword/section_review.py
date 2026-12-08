@@ -582,7 +582,7 @@ def excerpt_paragraphs(blocks):
     return paragraphs
 
 
-def write_page(doc, index, blocks, im, size, *, start_page=True, compact_review=False):
+def write_page(doc, index, blocks, im, size, *, start_page=True, compact_review=False, image_only_regions=False):
     if not any(b["kind"] != "figure" for b in blocks):
         raise Rejected("No editable content could be recovered.")
     if index and start_page:
@@ -612,14 +612,16 @@ def write_page(doc, index, blocks, im, size, *, start_page=True, compact_review=
         section.page_width, section.page_height = map(Pt, size)
         section.left_margin = section.right_margin = Pt(36)
         section.top_margin = section.bottom_margin = Pt(30)
-    title = doc.add_paragraph(f"Page {index + 1} · Editable review", style="Heading 1")
+    status = "Partial transcription" if image_only_regions else "Editable review"
+    title = doc.add_paragraph(f"Page {index + 1} · {status}", style="Heading 1")
     if compact_review:
         title.runs[0].font.size = Pt(12)
         title.paragraph_format.space_before = title.paragraph_format.space_after = Pt(0)
     mark(title, index)
-    doc.add_paragraph(
-        "Compare the editable text with the printed reference. Yellow marks indicate uncertain text or structure. The text follows reading order and may use more pages."
-    )
+    message = "Compare the editable text with the printed reference. Yellow marks indicate uncertain text or structure. The text follows reading order and may use more pages."
+    if image_only_regions:
+        message += " Some regions remain image-only. Check their contents and any footnote links against the original PDF."
+    doc.add_paragraph(message)
     reference = im.copy()
     draw = ImageDraw.Draw(reference)
     tables = 0
