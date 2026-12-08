@@ -65,7 +65,7 @@ export const seoPages: Record<PublicTool, SeoPage> = {
       ],
       [
         "Will every page look the same?",
-        "Detected tables retain rows, columns and supported merged cells. Images, charts and non-table paragraphs are excluded. Check scans and complex layouts against the source.",
+        "Use one upright table per selected page, with selectable text, complete cell borders and one line per cell. Scans, merged cells and complex pages require separate review.",
       ],
       [
         "Are numbers changed?",

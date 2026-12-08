@@ -15,6 +15,12 @@ from pdfminer.latin_enc import ENCODING
 
 
 def single_byte_map(data, *, allow_wide_declaration=False):
+    return bounded_unicode_map(
+        data, code_bytes=1, allow_wide_declaration=allow_wide_declaration
+    )
+
+
+def bounded_unicode_map(data, *, code_bytes, allow_wide_declaration=False):
     """Parse bounded ToUnicode bfchar/bfrange records without expanding large ranges."""
     text = re.sub(r"%[^\r\n]*", "", data.decode("ascii"))
     if re.search(r"\b(?:usecmap|begincid\w+|beginnotdef\w+)\b", text):
@@ -24,7 +30,9 @@ def single_byte_map(data, *, allow_wide_declaration=False):
     )
     if len(spaces) != 1 or spaces[0][0] != "1":
         return None
-    space = re.fullmatch(r"\s*<([0-9a-fA-F]{2})>\s*<([0-9a-fA-F]{2})>\s*", spaces[0][1])
+    digits = code_bytes * 2
+    hex_code = rf"[0-9a-fA-F]{{{digits}}}"
+    space = re.fullmatch(rf"\s*<({hex_code})>\s*<({hex_code})>\s*", spaces[0][1])
     if space is None:
         # Some simple Type1 fonts declare a two-byte space while all bfchar
         # source codes are one byte. Only the known Type1 caller can opt in;
@@ -47,7 +55,7 @@ def single_byte_map(data, *, allow_wide_declaration=False):
     result = {}
 
     def source(token):
-        if not re.fullmatch(r"<[0-9a-fA-F]{2}>", token):
+        if not re.fullmatch(rf"<{hex_code}>", token):
             raise ValueError("Not a single-byte character")
         code = int(token[1:-1], 16)
         if not low <= code <= high:
@@ -78,6 +86,8 @@ def single_byte_map(data, *, allow_wide_declaration=False):
                 if last < first:
                     return None
                 length = last - first + 1
+                if length + len(result) > 65536:
+                    return None
                 if tokens[cursor] == "[":
                     cursor += 1
                     raw = [destination(t) for t in tokens[cursor : cursor + length]]

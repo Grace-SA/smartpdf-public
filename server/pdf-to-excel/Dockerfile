@@ -1,7 +1,7 @@
 FROM node:24-bookworm-slim AS node
 FROM python:3.12-slim-bookworm
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
-RUN apt-get update && apt-get install -y --no-install-recommends libglib2.0-0 libgl1 libstdc++6 tini && rm -rf /var/lib/apt/lists/* && useradd --uid 1000 --create-home converter
+RUN apt-get update && apt-get install -y --no-install-recommends libglib2.0-0 libgl1 libstdc++6 fonts-liberation2 tini && rm -rf /var/lib/apt/lists/* && useradd --uid 1000 --create-home converter
 WORKDIR /app
 COPY server/pdf-to-excel/requirements-lock.txt ./requirements-lock.txt
 RUN python3 -m venv /opt/excel && /opt/excel/bin/pip install --no-cache-dir torch==2.15.0 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cpu && /opt/excel/bin/pip install --no-cache-dir -r requirements-lock.txt

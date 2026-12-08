@@ -65,7 +65,11 @@ export function runConversion(job, { python, signal, timeoutMs = 180000 }) {
       try {
         const value = JSON.parse(out.trim().split("\n").at(-1));
         if (code || value.error)
-          reject(Error(value.error || "Conversion failed."));
+          reject(
+            Object.assign(Error(value.error || "Conversion failed."), {
+              needsReview: value.state === "needs_review",
+            }),
+          );
         else resolve(value);
       } catch {
         reject(Error("The conversion engine returned an invalid result."));
@@ -91,14 +95,22 @@ export async function createPdfExcelService(options = {}) {
     region: process.env.PDF_EXCEL_REGION || "Self-hosted conversion server",
     retentionMinutes: Math.ceil((ttl + 10000) / 60000),
   };
+  if (process.env.PDF_EXCEL_RELEASE_PROFILE === "ordinary") {
+    metadata.releaseProfile = "ordinary";
+    metadata.ocr = false;
+  }
   if (!options.run) {
     metadata.available = await new Promise((resolve) => {
       const c = spawn(python, [
         "-c",
         `import pdfplumber,openpyxl,pypdf,os,importlib.util
 from pathlib import Path
-models=os.environ.get('PDF_EXCEL_MODELS')
-assert models or os.environ.get('NODE_ENV') != 'production', 'Layout models required in production'
+ordinary=os.environ.get('PDF_EXCEL_RELEASE_PROFILE') == 'ordinary'
+if ordinary:
+ import pypdfium2, PIL.ImageChops, fontTools
+ assert hasattr(pypdfium2.raw, 'FPDFPageObj_SetIsActive')
+models=None if ordinary else os.environ.get('PDF_EXCEL_MODELS')
+assert ordinary or models or os.environ.get('NODE_ENV') != 'production', 'Layout models required in production'
 if models:
  assert importlib.util.find_spec('docling'), 'Missing layout runtime'
  root=Path(models)
@@ -159,9 +171,9 @@ if models:
             await rm(path.join(job.dir, "input.pdf"), { force: true });
           } catch (error) {
             if (!job.controller.signal.aborted) {
-              job.state = "failed";
-              job.error = error.message;
               await rm(job.dir, { recursive: true, force: true });
+              job.state = error.needsReview ? "needs_review" : "failed";
+              job.error = error.message;
             }
           }
         })();
@@ -239,6 +251,13 @@ if models:
           error: "Your session expired. Reconnect and try again.",
         });
       if (req.method === "POST" && url.pathname === "/api/pdf-to-excel/jobs") {
+        if (
+          metadata.releaseProfile === "ordinary" &&
+          url.searchParams.has("cloud")
+        )
+          return json(res, 400, {
+            error: "Cloud recognition is unavailable for ordinary conversion.",
+          });
         if (!metadata.available)
           return json(res, 503, {
             error: "Conversion is unavailable. Try again shortly.",

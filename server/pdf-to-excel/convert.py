@@ -40,6 +40,10 @@ class ConversionError(Exception):
     pass
 
 
+class ReviewRequired(ConversionError):
+    pass
+
+
 def visible_area(page):
     box = visible_box(page)
     width, height = box[2] - box[0], box[3] - box[1]
@@ -727,6 +731,24 @@ def convert(source, output, options):
     if layout not in ("tables", "single") or not isinstance(ocr, bool):
         raise ConversionError("Invalid conversion options.")
     selected = pages_for(options.get("pages", "all"), count)
+    if os.environ.get("PDF_EXCEL_RELEASE_PROFILE") == "ordinary":
+        from ordinary_tables import OutsideScope, Unverified, selected_tables
+
+        try:
+            tables = selected_tables(source, selected, MAX_CELLS, reader)
+        except (OutsideScope, Unverified) as error:
+            raise ReviewRequired(str(error)) from error
+        preview = write_workbook(tables, output, layout)
+        return dict(
+            pages=len(selected),
+            tables=len(tables),
+            forms=0,
+            sheets=1 if layout == "single" else len(tables),
+            preview=preview,
+            warnings=["Cell values, including numbers and IDs, are preserved as text."],
+            ocrPages=[],
+            missingPages=[],
+        )
     from source_fonts import prepared_source
 
     with prepared_source(source, reader, output.parent) as prepared:
@@ -1006,6 +1028,9 @@ if __name__ == "__main__":
     try:
         result = convert(sys.argv[1], sys.argv[2], json.loads(sys.argv[3]))
         print(json.dumps(result, ensure_ascii=False))
+    except ReviewRequired as e:
+        print(json.dumps({"error": str(e), "state": "needs_review"}))
+        sys.exit(2)
     except ConversionError as e:
         print(json.dumps({"error": str(e)}))
         sys.exit(2)

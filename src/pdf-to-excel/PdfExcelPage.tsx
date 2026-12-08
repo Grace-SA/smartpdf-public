@@ -9,6 +9,7 @@ import { LeaveTaskDialog } from "../LeaveTaskDialog";
 type Service = {
   available: boolean;
   ocr: boolean;
+  releaseProfile?: "ordinary";
   region: string;
   retentionMinutes: number;
 };
@@ -74,6 +75,7 @@ export function PdfExcelPage() {
   const generation = useRef(0);
   const locked = useRef(false);
   const mounted = useRef(true);
+  const ordinary = service?.releaseProfile === "ordinary";
   async function connect() {
     try {
       const value = await request<Service>("/session");
@@ -200,7 +202,11 @@ export function PdfExcelPage() {
       }
       id.current = created.id;
       let result = created;
-      while (!["succeeded", "failed", "cancelled"].includes(result.state)) {
+      while (
+        !["succeeded", "needs_review", "failed", "cancelled"].includes(
+          result.state,
+        )
+      ) {
         setStage(
           result.state === "queued"
             ? "Waiting for conversion…"
@@ -306,7 +312,9 @@ export function PdfExcelPage() {
         <p className="px-lead">
           {url
             ? "Check the preview, then download your editable workbook."
-            : "Turn PDF tables and supported forms into editable Excel worksheets."}
+            : ordinary
+              ? "Convert selectable text in fully ruled PDF tables to editable Excel cells."
+              : "Turn PDF tables and supported forms into editable Excel worksheets."}
         </p>
         {error && (
           <div className="px-alert" role="alert">
@@ -463,25 +471,31 @@ export function PdfExcelPage() {
                     onChange={(e) => setLayout(e.target.value)}
                   >
                     <option value="tables">
-                      One worksheet per table or form page
+                      {ordinary
+                        ? "One worksheet per table"
+                        : "One worksheet per table or form page"}
                     </option>
                     <option value="single">Everything in one worksheet</option>
                   </select>
                   <small>
-                    {layout === "tables"
-                      ? "Keep each table or form page separate for easier review."
-                      : "Stack tables and form pages in source order; this does not join matching columns across pages."}
+                    {ordinary
+                      ? "Each selected page must have one upright table, complete borders, one line per cell and no merged cells."
+                      : layout === "tables"
+                        ? "Keep each table or form page separate for easier review."
+                        : "Stack tables and form pages in source order; this does not join matching columns across pages."}
                   </small>
-                  <label className="px-check">
-                    <input
-                      type="checkbox"
-                      checked={ocr}
-                      disabled={!service?.ocr}
-                      onChange={(e) => setOcr(e.target.checked)}
-                    />{" "}
-                    Recognize scanned pages (OCR)
-                  </label>
-                  {!service?.ocr && (
+                  {!ordinary && (
+                    <label className="px-check">
+                      <input
+                        type="checkbox"
+                        checked={ocr}
+                        disabled={!service?.ocr}
+                        onChange={(e) => setOcr(e.target.checked)}
+                      />{" "}
+                      Recognize scanned pages (OCR)
+                    </label>
+                  )}
+                  {!ordinary && !service?.ocr && (
                     <small>
                       OCR is unavailable on this server. Text-based PDFs are
                       supported.
@@ -490,10 +504,16 @@ export function PdfExcelPage() {
                 </fieldset>
                 <p className="px-muted">
                   Text, leading zeros and long numbers are preserved as text.
-                  Supported native forms include field text and checkbox states.
-                  Images are excluded; available surrounding text is saved in
-                  workbook comments. Check OCR results and form fields against
-                  your PDF.
+                  {ordinary ? (
+                    "Scans, forms and complex tables require separate review. If any selected page cannot be checked, the service asks for review. Files are processed locally on the conversion server."
+                  ) : (
+                    <>
+                      Supported native forms include field text and checkbox
+                      states. Images are excluded; available surrounding text is
+                      saved in workbook comments. Check OCR results and form
+                      fields against your PDF.
+                    </>
+                  )}
                 </p>
                 {busy ? (
                   <div className="px-progress">

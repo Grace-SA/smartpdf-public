@@ -86,3 +86,13 @@
 - 已推送独立分支并创建[草稿 PR #14](https://github.com/Grace-SA/smartpdf/pull/14)。GitHub Actions 因账号付款/支出额度问题未启动任何步骤；Linux CI 和容器冒烟尚未验证，需恢复额度后重跑。
 - [设计与调研](pdf-to-excel-design.md)；[验证结果与剩余工作](pdf-to-excel-report.md)；[运行方式](../server/pdf-to-excel/README.md)。
 - 生产开关关闭；无生产发布、无发布 tag、未合并 main。下一步先解决检测质量，不能以自动化测试数量代替转换保真验收。
+
+## Ordinary table release profile
+
+Set `PDF_EXCEL_RELEASE_PROFILE=ordinary` on the Excel service to process each selected page locally. The published profile accepts one upright, unmerged, fully ruled native table per page, with single-line cells and at most one heading and footer. Blank cells, identifier spelling and formula-like literals are preserved. A disputed page blocks the complete selection. The service never offers cloud recognition in this profile.
+
+The ordinary reader independently compares cell geometry, extraction, printed glyphs and original page rendering. For systems exporting subset fonts without independent Unicode glyph labels, the operator can generate a read-only index with `scripts/pdf-to-excel/font-signatures.py` and set `PDF_EXCEL_GLYPH_INDEX` to its mounted path. The index contains only character codes and outline digests. A missing font match requests review. Cloud-assisted scans remain a separate opt-in experiment.
+
+The independent acceptance set includes a publisher's PDF paired with its original editable table, multiple PDF writers, actual Excel PDF export, complete workbook content/type checks and desktop Excel save/reopen. The local source inventory and customer documents stay outside the repository.
+
+For path-only procedural fonts, `PDF_EXCEL_TYPE3_INDEX` selects a second operator-controlled index of printable glyph digests. Approval requires an exact match of the font matrix and self-contained path bytes. Generate these indices from independently labeled trusted specimens. Both mount points and their SHA-256 digests belong in the release record. Font files and rendered source pages are excluded from the public repository.
