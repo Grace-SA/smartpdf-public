@@ -553,6 +553,8 @@ def excerpt_paragraphs(blocks):
     """Join only nearby wrapped lines in the same column, retaining omitted-region barriers."""
     paragraphs = []
     previous = None
+    if any("box" not in row for row in blocks):
+        return [row["text"] for row in blocks if row["kind"] == "prose" and row.get("text", "").strip()]
     for row in excerpt_order(blocks):
         if row["kind"] != "prose" or not row.get("text", "").strip():
             previous = None
