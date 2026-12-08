@@ -9,6 +9,7 @@ const publicTools = enabledTools(
   reviewProtect,
   reviewExcel,
   process.env.VITE_ENABLE_PDF_EXCEL === "true",
+  process.env.VITE_ENABLE_PDF_WORD !== "false",
 );
 const pages = {
   "pdf-to-word": {

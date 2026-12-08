@@ -13,3 +13,10 @@ it("publishes Word and Unlock while Protect remains in review", () => {
   expect(toolFromPath("/pdf-to-excel/", published)).toBeNull();
   expect(enabledTools(true, true, true)).toEqual(publicTools);
 });
+
+it("reverse tools can be published independently of forward conversion", () => {
+  const tools = enabledTools(false, true, true, false);
+  expect(tools).toContain("pdfExcel");
+  expect(tools).not.toContain("pdfword");
+  expect(tools).toEqual(expect.arrayContaining(["word", "excel", "ppt"]));
+});

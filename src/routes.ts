@@ -138,12 +138,14 @@ export const enabledTools = (
   includeProtect = false,
   includeExcel = false,
   includePdfExcel = false,
+  includePdfWord = true,
 ): PublicTool[] =>
   publicTools.filter(
     (tool) =>
       (includeProtect || tool !== "protect") &&
       (includeExcel || tool !== "excel") &&
-      (includePdfExcel || tool !== "pdfExcel"),
+      (includePdfExcel || tool !== "pdfExcel") &&
+      (includePdfWord || tool !== "pdfword"),
   );
 export const shortcutTools: PublicTool[] = ["combine", "split", "compress"];
 export const toolPaths = Object.fromEntries(
