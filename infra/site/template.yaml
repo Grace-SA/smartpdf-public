@@ -63,8 +63,10 @@ Conditions:
     - !Equals [!Ref WordApiEnabled, "true"]
     - !Not [!Equals [!Ref WordOriginSecret, ""]]
   HasPdfWordApi: !And
-    - !Condition HasWordApi
+    - !Not [!Equals [!Ref ReverseOriginDomain, ""]]
+    - !Not [!Equals [!Ref ReverseOriginSecret, ""]]
     - !Equals [!Ref PdfWordApiEnabled, "true"]
+  HasReverseOfficeOrigin: !Or [!Condition HasReverseExcel, !Condition HasPdfWordApi]
   HasPptApi: !And
     - !Condition HasWordApi
     - !Equals [!Ref PptApiEnabled, "true"]
@@ -265,7 +267,7 @@ Resources:
           Cookies: [pdfword_session]
         HeadersConfig:
           HeaderBehavior: whitelist
-          Headers: [Host, Origin, Content-Type]
+          Headers: [Origin, Content-Type, Sec-Fetch-Site]
         QueryStringsConfig:
           QueryStringBehavior: none
 
@@ -507,7 +509,7 @@ Resources:
           - CloudFrontDefaultCertificate: true
         Origins:
           - !If
-            - HasReverseExcel
+            - HasReverseOfficeOrigin
             - Id: reverse-office
               DomainName: !Ref ReverseOriginDomain
               OriginCustomHeaders:
@@ -613,7 +615,7 @@ Resources:
           - !If
             - HasPdfWordApi
             - PathPattern: api/pdfword/*
-              TargetOriginId: word
+              TargetOriginId: reverse-office
               ViewerProtocolPolicy: https-only
               AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
               CachedMethods: [GET, HEAD]

@@ -15,9 +15,9 @@ const pages = {
   "pdf-to-word": {
     title: "PDF to Word - Editable Text | Smart PDF",
     description:
-      "Convert simple text PDFs into editable Word documents with explicit cloud upload. Scans, tables, columns and graphics are not supported yet. Check the Word document before sharing.",
+      "Convert selectable text and tables to editable Word. Opt in to AI recognition for scanned and mixed pages. Review highlighted text, footnotes and pagination.",
     keywords: "pdf to word, pdf to docx, editable word document",
-    heading: "Convert simple text PDFs to Word",
+    heading: "Convert PDF to editable Word",
   },
   "powerpoint-to-pdf": {
     title: "PowerPoint to PDF – PPTX Conversion | Smart PDF",

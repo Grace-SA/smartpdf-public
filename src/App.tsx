@@ -152,7 +152,7 @@ const toolTitles = {
 const toolTaglines: Record<Tool, string> = {
   pdfExcel: "Extract PDF tables into Excel using server processing.",
   ppt: "Convert visible PPTX slides using cloud processing.",
-  pdfword: "Turn simple text PDFs into editable Word documents.",
+  pdfword: "Convert PDF text and tables to editable Word.",
   excel: "Choose worksheets and convert an XLSX using cloud processing.",
   word: "Convert a DOCX using cloud processing.",
   protect: "Add an opening password. Keep your PDF on your device.",

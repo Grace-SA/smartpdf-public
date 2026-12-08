@@ -13,7 +13,7 @@ export const toolCatalog = {
     title: "PDF to Word",
     label: "PDF to Word",
     summary:
-      "Turn simple text PDFs into editable Word documents using cloud processing.",
+      "Convert selectable text and tables to Word, with optional AI recognition for difficult pages.",
     group: "Convert PDF",
   },
   pdfExcel: {

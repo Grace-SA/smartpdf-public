@@ -21,13 +21,13 @@ export const seoPages: Record<PublicTool, SeoPage> = {
   pdfword: {
     title: "PDF to Word - Editable Text | Smart PDF",
     description:
-      "Convert simple text PDFs into editable Word documents with cloud processing. Upload only when you start. Scans and complex layouts are not supported yet.",
+      "Convert selectable PDF text and tables to editable Word. Choose optional AI recognition for a review copy of scanned or mixed pages.",
     keywords: "pdf to word, pdf to docx, editable word document",
     heading: "PDF to Word",
     intro:
-      "Convert simple text PDFs, then download and check the editable Word document.",
+      "Convert selectable text and tables, or choose AI recognition for a Word review copy of difficult pages.",
     steps: [
-      "Choose one simple text PDF.",
+      "Choose a PDF and select whether to allow OpenAI recognition.",
       "Upload and convert.",
       "Download Word and check the content.",
     ],
@@ -38,7 +38,7 @@ export const seoPages: Record<PublicTool, SeoPage> = {
       ],
       [
         "Which PDFs are supported?",
-        "Simple text PDFs with one column, up to 30 MiB and 200 pages. Scans, tables, columns, images and interactive content are not supported yet. Unsupported files are refused in full.",
+        "Upload up to 30 MiB and 200 pages. Selectable text and supported tables can be converted directly. Scans and mixed pages can yield a review copy with optional AI recognition. Check any pages marked incomplete.",
       ],
       [
         "Will the Word layout match exactly?",
