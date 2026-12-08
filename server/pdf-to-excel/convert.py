@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from copy import copy
 import pdfplumber
+from pdfplumber.utils.exceptions import MalformedPDFException
 from pypdf import PdfReader, PdfWriter
 from openpyxl import Workbook, load_workbook
 from openpyxl.comments import Comment
@@ -36,12 +37,7 @@ MAX_BYTES = 30 * 1024 * 1024
 MAX_CELLS = 250000
 
 
-class ConversionError(Exception):
-    pass
-
-
-class ReviewRequired(ConversionError):
-    pass
+from conversion_errors import ConversionError, ReviewRequired
 
 
 def visible_area(page):
@@ -81,11 +77,11 @@ def clean(text):
     return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", text)
 
 
-def table_from_pdf(table, preserve_empty_rows=False):
+def table_from_pdf(table, preserve_empty_rows=False, *, include_single_row=False):
     cells = table.cells
     xs = sorted(set(round(x, 2) for b in cells for x in (b[0], b[2])))
     ys = sorted(set(round(y, 2) for b in cells for y in (b[1], b[3])))
-    if len(xs) < 3 or len(ys) < 3:
+    if len(xs) < 3 or len(ys) < (2 if include_single_row else 3):
         return None
     if (len(xs) - 1) * (len(ys) - 1) > MAX_CELLS:
         raise ConversionError("The table is too large.")
@@ -128,9 +124,9 @@ def table_from_pdf(table, preserve_empty_rows=False):
             heights = [b - a for a, b in zip(ys, ys[1:])]
     else:
         heights = [b - a for a, b in zip(ys, ys[1:])]
-    if len(heights) < 2:
+    if len(heights) < (1 if include_single_row else 2):
         return None
-    if sum(bool(e["text"].strip()) for e in entries) < 4:
+    if not include_single_row and sum(bool(e["text"].strip()) for e in entries) < 4:
         return None
     return {
         "widths": [b - a for a, b in zip(xs, xs[1:])],
@@ -580,6 +576,9 @@ def _write_workbook(tables, output, layout):
         values = [[""] * cols for _ in range(min(rows, 12))]
         for e in t["cells"]:
             c = s.cell(offset + e["r"] + 1, e["c"] + 1, clean(e["text"]))
+            if e.get("review"):
+                c.fill = PatternFill("solid", fgColor="FFE4A8")
+                c.comment = Comment(e["review"], "SmartPDF")
             c.data_type = "s"
             c.number_format = "@"
             c.font = Font(
@@ -724,20 +723,34 @@ def convert(source, output, options):
         raise ConversionError("The PDF page structure is damaged.")
     if not 0 < count <= 200:
         raise ConversionError("Choose a PDF with 1–200 pages.")
-    if not isinstance(options, dict) or set(options) - {"pages", "layout", "ocr"}:
+    if not isinstance(options, dict) or set(options) - {"pages", "layout", "ocr", "cloudRecognition"}:
         raise ConversionError("Invalid conversion options.")
     layout = options.get("layout", "tables")
     ocr = options.get("ocr", True)
     if layout not in ("tables", "single") or not isinstance(ocr, bool):
         raise ConversionError("Invalid conversion options.")
     selected = pages_for(options.get("pages", "all"), count)
-    if os.environ.get("PDF_EXCEL_RELEASE_PROFILE") == "ordinary":
+    consent = options.get("cloudRecognition", False)
+    if not isinstance(consent, bool):
+        raise ConversionError("Invalid cloud recognition option.")
+    profile = os.environ.get("PDF_EXCEL_RELEASE_PROFILE")
+    if consent and (profile != "extended" or not os.environ.get("PDF_EXCEL_AI_SOCKET")):
+        raise ConversionError("Cloud recognition is unavailable.")
+    if profile in ("ordinary", "extended"):
         from ordinary_tables import OutsideScope, Unverified, selected_tables
 
         try:
             tables = selected_tables(source, selected, MAX_CELLS, reader)
         except (OutsideScope, Unverified) as error:
-            raise ReviewRequired(str(error)) from error
+            if profile == "ordinary":
+                raise ReviewRequired(str(error)) from error
+            from extended_tables import review_workbook
+            try:
+                return review_workbook(source, output, selected, reader, layout, consent)
+            except MalformedPDFException as error:
+                raise ReviewRequired("The PDF page structure could not be read. Try a freshly exported copy.") from error
+        except MalformedPDFException as error:
+            raise ReviewRequired("The PDF page structure could not be read. Try a freshly exported copy.") from error
         preview = write_workbook(tables, output, layout)
         return dict(
             pages=len(selected),

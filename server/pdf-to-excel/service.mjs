@@ -99,13 +99,23 @@ export async function createPdfExcelService(options = {}) {
     metadata.releaseProfile = "ordinary";
     metadata.ocr = false;
   }
+  if (process.env.PDF_EXCEL_RELEASE_PROFILE === "extended") {
+    metadata.releaseProfile = "extended";
+    metadata.ocr = false;
+    const socket = process.env.PDF_EXCEL_AI_SOCKET;
+    metadata.cloudRecognition = Boolean(
+      socket &&
+      path.isAbsolute(socket) &&
+      (await stat(socket).catch(() => null))?.isSocket(),
+    );
+  }
   if (!options.run) {
     metadata.available = await new Promise((resolve) => {
       const c = spawn(python, [
         "-c",
         `import pdfplumber,openpyxl,pypdf,os,importlib.util
 from pathlib import Path
-ordinary=os.environ.get('PDF_EXCEL_RELEASE_PROFILE') == 'ordinary'
+ordinary=os.environ.get('PDF_EXCEL_RELEASE_PROFILE') in ('ordinary','extended')
 if ordinary:
  import pypdfium2, PIL.ImageChops, fontTools
  assert hasattr(pypdfium2.raw, 'FPDFPageObj_SetIsActive')
@@ -156,7 +166,9 @@ if models:
             const result = await run(job, {
               python,
               signal: job.controller.signal,
-              timeoutMs: options.timeoutMs,
+              timeoutMs:
+                options.timeoutMs ??
+                (job.options.cloudRecognition ? 600000 : 180000),
             });
             if (job.controller.signal.aborted) return;
             const file = path.join(job.dir, "output.xlsx");
@@ -167,7 +179,7 @@ if models:
             if (head.toString("hex") !== "504b0304")
               throw Error("The output is not an Excel workbook.");
             job.result = result;
-            job.state = "succeeded";
+            job.state = result.reviewRequired ? "review_ready" : "succeeded";
             await rm(path.join(job.dir, "input.pdf"), { force: true });
           } catch (error) {
             if (!job.controller.signal.aborted) {
@@ -258,6 +270,11 @@ if models:
           return json(res, 400, {
             error: "Cloud recognition is unavailable for ordinary conversion.",
           });
+        const consent = url.searchParams.get("cloud");
+        if (consent !== null && (consent !== "1" || !metadata.cloudRecognition))
+          return json(res, 400, {
+            error: "Cloud recognition is unavailable or consent is invalid.",
+          });
         if (!metadata.available)
           return json(res, 503, {
             error: "Conversion is unavailable. Try again shortly.",
@@ -299,7 +316,12 @@ if models:
           dir,
           session,
           state: "uploading",
-          options: { pages, layout, ocr },
+          options: {
+            pages,
+            layout,
+            ocr,
+            ...(consent === "1" ? { cloudRecognition: true } : {}),
+          },
           controller: new AbortController(),
           expires: Date.now() + ttl,
         };
@@ -358,12 +380,15 @@ if models:
         return json(res, 200, { deleted: true });
       }
       if (req.method === "GET" && match[2]) {
-        if (job.state !== "succeeded")
+        if (!["succeeded", "review_ready"].includes(job.state))
           return json(res, 409, { error: "The workbook is not ready." });
         res.writeHead(200, {
           "Content-Type":
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-          "Content-Disposition": 'attachment; filename="converted.xlsx"',
+          "Content-Disposition":
+            job.state === "review_ready"
+              ? 'attachment; filename="review-copy.xlsx"'
+              : 'attachment; filename="converted.xlsx"',
           "X-Content-Type-Options": "nosniff",
         });
         await pipeline(

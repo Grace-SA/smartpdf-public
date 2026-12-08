@@ -140,10 +140,19 @@ def ordinary_grid(page):
     return table, xs, ys
 
 
-def visible_print(native):
+def visible_print(native, *, detached_images=False):
     """Require each source character to contribute visible ink to the rendered page."""
     raw = pdfium.raw
     objects = list(native.get_objects())
+    if detached_images:
+        text_bounds = [o.get_bounds() for o in objects if o.type == raw.FPDF_PAGEOBJ_TEXT]
+        for obj in objects:
+            if obj.type == raw.FPDF_PAGEOBJ_IMAGE:
+                l, b, r, t = obj.get_bounds()
+                if any(min(r, x1) > max(l, x0) and min(t, y1) > max(b, y0)
+                       for x0, y0, x1, y1 in text_bounds):
+                    raise Unverified("An image overlaps the original text.")
+        objects = [o for o in objects if o.type != raw.FPDF_PAGEOBJ_IMAGE]
     if len(objects) > 20000 or any(
         o.type not in (raw.FPDF_PAGEOBJ_TEXT, raw.FPDF_PAGEOBJ_PATH) for o in objects
     ):

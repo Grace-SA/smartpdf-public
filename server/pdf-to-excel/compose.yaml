@@ -5,7 +5,7 @@ services:
       dockerfile: server/pdf-to-excel/Dockerfile
     ports: ["127.0.0.1:4290:4290"]
     environment:
-      PDF_EXCEL_RELEASE_PROFILE: ordinary
+      PDF_EXCEL_RELEASE_PROFILE: ${PDF_EXCEL_RELEASE_PROFILE:-ordinary}
       PDF_EXCEL_ORIGIN: ${PDF_EXCEL_ORIGIN:?Set the public HTTPS origin}
       PDF_EXCEL_REGION: ${PDF_EXCEL_REGION:?Set the actual processing location}
       STIRLING_URL: ${STIRLING_URL:-}

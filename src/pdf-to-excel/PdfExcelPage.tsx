@@ -9,7 +9,8 @@ import { LeaveTaskDialog } from "../LeaveTaskDialog";
 type Service = {
   available: boolean;
   ocr: boolean;
-  releaseProfile?: "ordinary";
+  releaseProfile?: "ordinary" | "extended";
+  cloudRecognition?: boolean;
   region: string;
   retentionMinutes: number;
 };
@@ -29,6 +30,7 @@ type Job = {
   forms?: number;
   sheets?: number;
   warnings?: string[];
+  reviewRequired?: boolean;
   preview?: Preview[];
 };
 const base = "/api/pdf-to-excel";
@@ -63,6 +65,7 @@ export function PdfExcelPage() {
   const [file, setFile] = useState<File>();
   const [pages, setPages] = useState("");
   const [layout, setLayout] = useState("tables");
+  const [cloud, setCloud] = useState(false);
   const [ocr, setOcr] = useState(false);
   const [busy, setBusy] = useState(false);
   const [stage, setStage] = useState("");
@@ -75,6 +78,7 @@ export function PdfExcelPage() {
   const generation = useRef(0);
   const locked = useRef(false);
   const mounted = useRef(true);
+  const extended = service?.releaseProfile === "extended";
   const ordinary = service?.releaseProfile === "ordinary";
   async function connect() {
     try {
@@ -158,6 +162,7 @@ export function PdfExcelPage() {
     setUrl("");
     setSheet(0);
     setPages("");
+    setCloud(false);
     const next = files[0];
     const problem =
       files.length !== 1
@@ -190,6 +195,7 @@ export function PdfExcelPage() {
         layout,
         ocr: String(ocr),
       });
+      if (cloud && service.cloudRecognition) params.set("cloud", "1");
       const created = await request<Job>("/jobs?" + params, {
         method: "POST",
         headers: { "Content-Type": "application/pdf" },
@@ -203,9 +209,13 @@ export function PdfExcelPage() {
       id.current = created.id;
       let result = created;
       while (
-        !["succeeded", "needs_review", "failed", "cancelled"].includes(
-          result.state,
-        )
+        ![
+          "succeeded",
+          "review_ready",
+          "needs_review",
+          "failed",
+          "cancelled",
+        ].includes(result.state)
       ) {
         setStage(
           result.state === "queued"
@@ -217,7 +227,7 @@ export function PdfExcelPage() {
           signal: controller.signal,
         });
       }
-      if (result.state !== "succeeded")
+      if (!["succeeded", "review_ready"].includes(result.state))
         throw Error(result.error || "Conversion was cancelled.");
       setStage("Preparing your Excel file…");
       const response = await fetch(base + "/jobs/" + created.id + "/download", {
@@ -258,6 +268,7 @@ export function PdfExcelPage() {
     setUrl("");
     setError("");
     setPages("");
+    setCloud(false);
   }
   function navigate(target: string) {
     if (file || busy || url) setDestination(target);
@@ -308,7 +319,13 @@ export function PdfExcelPage() {
           ← All tools
         </a>
         <p className="px-eyebrow">CONVERT PDF</p>
-        <h1>{url ? "Your Excel file is ready" : "PDF to Excel"}</h1>
+        <h1>
+          {url
+            ? job?.reviewRequired
+              ? "Review your extracted tables"
+              : "Your Excel file is ready"
+            : "PDF to Excel"}
+        </h1>
         <p className="px-lead">
           {url
             ? "Check the preview, then download your editable workbook."
@@ -340,9 +357,12 @@ export function PdfExcelPage() {
               <a
                 className="px-primary"
                 href={url}
-                download={outputName(file?.name || "converted.pdf")}
+                download={
+                  (job.reviewRequired ? "review-" : "") +
+                  outputName(file?.name || "converted.pdf")
+                }
               >
-                Download Excel
+                {job.reviewRequired ? "Download review copy" : "Download Excel"}
               </a>
               <button className="px-secondary" onClick={reset}>
                 Convert another PDF
@@ -484,7 +504,20 @@ export function PdfExcelPage() {
                         ? "Keep each table or form page separate for easier review."
                         : "Stack tables and form pages in source order; this does not join matching columns across pages."}
                   </small>
-                  {!ordinary && (
+                  {extended && service?.cloudRecognition && (
+                    <label className="px-check">
+                      <input
+                        type="checkbox"
+                        checked={cloud}
+                        onChange={(e) => setCloud(e.target.checked)}
+                      />
+                      Allow OpenAI to read difficult tables in this file.
+                      SmartPDF sends printed table crops, or selected page
+                      images when it cannot locate a table. OpenAI may retain
+                      request data for abuse monitoring.
+                    </label>
+                  )}
+                  {!ordinary && !extended && (
                     <label className="px-check">
                       <input
                         type="checkbox"
@@ -495,7 +528,7 @@ export function PdfExcelPage() {
                       Recognize scanned pages (OCR)
                     </label>
                   )}
-                  {!ordinary && !service?.ocr && (
+                  {!ordinary && !extended && !service?.ocr && (
                     <small>
                       OCR is unavailable on this server. Text-based PDFs are
                       supported.
@@ -504,7 +537,9 @@ export function PdfExcelPage() {
                 </fieldset>
                 <p className="px-muted">
                   Text, leading zeros and long numbers are preserved as text.
-                  {ordinary ? (
+                  {extended ? (
+                    "Simple tables convert locally. Complex tables can produce a labelled review copy. Check highlighted cells and the list of omitted pages against your PDF. Cloud recognition requires your choice for each file."
+                  ) : ordinary ? (
                     "Scans, forms and complex tables require separate review. If any selected page cannot be checked, the service asks for review. Files are processed locally on the conversion server."
                   ) : (
                     <>

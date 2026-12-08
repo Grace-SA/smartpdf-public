@@ -96,3 +96,11 @@ The ordinary reader independently compares cell geometry, extraction, printed gl
 The independent acceptance set includes a publisher's PDF paired with its original editable table, multiple PDF writers, actual Excel PDF export, complete workbook content/type checks and desktop Excel save/reopen. The local source inventory and customer documents stay outside the repository.
 
 For path-only procedural fonts, `PDF_EXCEL_TYPE3_INDEX` selects a second operator-controlled index of printable glyph digests. Approval requires an exact match of the font matrix and self-contained path bytes. Generate these indices from independently labeled trusted specimens. Both mount points and their SHA-256 digests belong in the release record. Font files and rendered source pages are excluded from the public repository.
+
+### Complex tables and consented recognition
+
+The extended profile first runs the source-verified native converter. A selected file can then yield a review workbook with native editable cells, including merged and rotated labels. The workbook and download are marked for review. Omitted pages are listed. Cells where visual readings disagree or where printed marks remain unresolved carry comments.
+
+Cloud recognition is off until the uploader chooses it for the current file. The isolated converter sends displayed table crops, or selected page images when it cannot locate a table, over a restricted Unix socket. The broker alone has Responses access. Two independent visual readings are compared. Matching readings remain subject to source and cell-boundary errors. The broker uses store=false, reserves a bounded charge before each model call and retains uncertain reservations. A credit or billing stop blocks further requests. It keeps aggregate billing records including model and units, without keeping uploads or responses. Native conversion remains available on a provider interruption. Production and testing use separate durable spending ledgers.
+
+The previous ordinary-only release remains available for rollback. Qualification includes complex vertical headers, financial literals, image-bearing and scanned tables, masked content, leading zeros, actual Excel edit/save/reopen, and a separate count for review, omission and rejection.
