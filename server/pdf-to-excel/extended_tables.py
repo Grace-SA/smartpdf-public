@@ -53,14 +53,10 @@ def clipped_rotations(native):
                 break
             if min(top, upper) > max(bottom, y):
                 disputed.update((i, j))
-        if len(disputed) > 40:
-            # A heavily overprinted area must be read from the displayed image.
-            raise Unverified(
-                "Too many overlapping text runs for individual inspection."
-            )
     hidden = []
     width, height = native.get_size()
-    for i in disputed:
+    remaining_pixels = 48_000_000
+    for i in sorted(disputed):
         left, bottom, right, top, baseline, obj = runs[i]
         crop = (
             max(0, left - 2),
@@ -68,6 +64,14 @@ def clipped_rotations(native):
             max(0, width - right - 2),
             max(0, height - top - 2),
         )
+
+        # Account for both comparison renders, including integer pixel rounding.
+        # A tightly cropped word is far cheaper than a page-sized text object.
+        crop_width = max(1, math.ceil((width - crop[0] - crop[2]) * 3) + 2)
+        crop_height = max(1, math.ceil((height - crop[1] - crop[3]) * 3) + 2)
+        remaining_pixels -= 2 * crop_width * crop_height
+        if remaining_pixels < 0:
+            raise Unverified("The overlapping text exceeds the source image check limit.")
 
         def render():
             with closing(native.render(scale=3, crop=crop, draw_annots=True)) as bmp:

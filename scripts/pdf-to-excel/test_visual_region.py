@@ -1,4 +1,7 @@
 import os
+from contextlib import closing
+import pypdfium2 as pdfium
+from io import BytesIO
 from pathlib import Path
 import sys
 import tempfile
@@ -7,6 +10,7 @@ from unittest.mock import patch
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server/pdf-to-excel"))
+from extended_tables import clipped_rotations
 from visual_region import checked_table, leader_boundary, supported_pair
 from quantity_cells import mark_quantities
 from conversion_errors import ReviewRequired
@@ -19,6 +23,20 @@ from test_ordinary import draw_page
 
 
 class VisualRegionTests(unittest.TestCase):
+    def test_many_small_overlapping_vertical_words_are_checked_individually(self):
+        data = BytesIO()
+        canvas = Canvas(data, pagesize=(650, 180))
+        for pair in range(30):
+            for offset in (0, 2):
+                canvas.saveState()
+                canvas.translate(20 + 20 * pair + offset, 40 + offset)
+                canvas.rotate(90)
+                canvas.drawString(0, 0, "Visible")
+                canvas.restoreState()
+        canvas.save()
+        with pdfium.PdfDocument(data.getvalue()) as doc, closing(doc[0]) as page:
+            self.assertEqual(clipped_rotations(page), [])
+
     def test_independent_readings_require_literal_and_location_agreement(self):
         rows = [["Code", "Amount"], ["006", "4.26"]]
         reading = dict(rows=rows, merges=[], uncertain=False)
