@@ -425,6 +425,9 @@ def convert(source, destination, *, engine=None, cancel=None, progress=None):
         raise Rejected("Choose a new Word output file.")
     preflight(source)
     with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
+        if os.environ.get("PDFWORD_NATIVE_ENGINE") == "verified-prose":
+            from verified_prose import convert_prose
+            return convert_prose(source, destination, temp, cancel)
         from static_signatures import flatten_signatures, NOTICE
         source, static_signature = flatten_signatures(source, temp)
         native_reason = "disabled"
