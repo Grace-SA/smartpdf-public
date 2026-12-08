@@ -728,6 +728,20 @@ def placed_page(doc, blocks, page, native, image, index, trusted, signature_boxe
             raise ValueError("Unsupported text position")
         else:
             groups.append((spec, doc.paragraphs[count:]))
+    if not any(s["kind"] == "table" for s in specs):
+        from printed_footnotes import column_note_plan, reflow_column_notes
+
+        plan = column_note_plan(groups, page)
+        if plan:
+            reflow_column_notes(doc, plan)
+            mark(doc.paragraphs[0], index)
+            doc.add_page_break()
+            doc.add_paragraph("Printed reference · compare columns and numbered notes")
+            buf = BytesIO()
+            image.save(buf, "PNG")
+            buf.seek(0)
+            doc.add_picture(buf, width=Pt(size[0] - 96))
+            return 0, 1
     if trusted and not any(s["kind"] == "table" for s in specs):
         from printed_footnotes import bind_notes
 

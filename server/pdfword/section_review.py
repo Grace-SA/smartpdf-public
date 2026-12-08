@@ -402,7 +402,8 @@ def visual_sections(page, image, cancel, *, trusted_native=False):
             if b["review"]:
                 tokens = proposed.split()
                 matches = []
-                for witness in (original,) if trusted_native else (original, others):
+                witnesses = [original] if trusted_native else [v for v in (original, others) if v]
+                for witness in witnesses:
                     m = SequenceMatcher(None, tokens, witness.split(), autojunk=False)
                     matches.append(
                         {
@@ -605,6 +606,9 @@ def review_document(source, destination, cancel, *, cloud=False):
     doc = None
     placed = 0
     partial_pages = []
+    omitted_pages = []
+    unlinked_notes = []
+    reflowed_notes = []
     num_tables = 0
     expected_images = 0
     with ExitStack() as stack:
@@ -692,15 +696,23 @@ def review_document(source, destination, cancel, *, cloud=False):
                     except RecognitionUnavailable as exc:
                         raise Rejected(str(exc)) from exc
                 else:
-                    if (
-                        (len(reader.pages) == 1 and not (pg.lines or pg.rects))
-                        or pg.images
-                        or not pg.chars
-                        or page_image(native, annotations=False).tobytes()
-                        != image.tobytes()
-                    ):
-                        raise Rejected("A printed region needs a visual reading.")
-                    blocks = native_sections(pg, native, part)
+                    try:
+                        if (
+                            (len(reader.pages) == 1 and not (pg.lines or pg.rects))
+                            or pg.images
+                            or not pg.chars
+                            or page_image(native, annotations=False).tobytes()
+                            != image.tobytes()
+                        ):
+                            raise Rejected("A printed region needs a visual reading.")
+                        blocks = native_sections(pg, native, part)
+                    except Rejected as error:
+                        if len(reader.pages) == 1 or (cancel and cancel.exists()):
+                            raise
+                        # Never copy text from a page whose printed content failed validation.
+                        blocks = []
+                        omitted_pages.append(index + 1)
+                        omission = str(error)
                     try:
                         check_page_fonts(
                             part,
@@ -735,7 +747,12 @@ def review_document(source, destination, cancel, *, cloud=False):
                         )
                     except (ValueError, ArithmeticError):
                         result = None
-                if result is None:
+                if not blocks and not cloud:
+                    candidate = new_review_document()
+                    heading = candidate.add_heading(f"Page {index + 1} · Not transcribed", 1)
+                    mark(heading, 0)
+                    candidate.add_paragraph(f"No editable text was recovered for source page {index + 1}. {omission} Consult this page in the original PDF.")
+                elif result is None:
                     candidate = new_review_document()
                     num_tables += write_page(
                         candidate,
@@ -750,6 +767,16 @@ def review_document(source, destination, cancel, *, cloud=False):
                     placed += 1
                     num_tables += result[0]
                     expected_images += result[1]
+                if any(p.text == "Printed reference · compare columns and numbered notes" for p in candidate.paragraphs):
+                    reflowed_notes.append(index + 1)
+                # A printed note number can survive as editable text even if
+                # the callout could not be linked. Disclose this on both surfaces.
+                if not candidate.element.xpath(".//w:footnoteReference") and any(
+                    re.match(r"^[¹²³⁴⁵⁶⁷⁸⁹][⁰¹²³⁴⁵⁶⁷⁸⁹]*\s*\w", b.get("text", ""))
+                    for b in blocks
+                ):
+                    candidate.add_paragraph("Check numbered notes on this source page. Their Word footnote links could not be verified.")
+                    unlinked_notes.append(index + 1)
                 if doc is None:
                     doc = candidate
                 else:
@@ -763,6 +790,8 @@ def review_document(source, destination, cancel, *, cloud=False):
                     raise Rejected(
                         "The combined printed references exceed the output limit."
                     )
+        if len(omitted_pages) == len(reader.pages):
+            raise Rejected("No source page could be transcribed.")
         final = Path(tmp) / "review.docx"
         doc.save(final)
         saved = Document(final)
@@ -786,13 +815,15 @@ def review_document(source, destination, cancel, *, cloud=False):
             label
             + " Editable content follows measured source positions. Compare the column order, footnotes and marked regions with the original PDF."
         ]
-    elif partial_pages:
+    elif partial_pages or omitted_pages:
         warnings = [
             label
             + " Incomplete transcription. Some overlapping print is missing. Compare the excerpt with your original PDF."
         ]
+        if omitted_pages:
+            warnings = [label + " Incomplete transcription. Source pages marked as missing contain no editable transcription. Check the original PDF."]
         if len(reader.pages) > 1:
-            numbers = ", ".join(str(n) for n in partial_pages)
+            numbers = ", ".join(str(n) for n in sorted(partial_pages + omitted_pages))
             warnings.append(
                 f"Incomplete source pages: {numbers}. See the marked excerpts in the document."
             )
@@ -800,6 +831,12 @@ def review_document(source, destination, cancel, *, cloud=False):
         warnings.append(
             "Some pages use measured source positions; other pages include printed references."
         )
+    if reflowed_notes:
+        if placed == len(reader.pages):
+            warnings = [label + " Measured pages and reflowed footnote pages are combined. Compare the editable body and notes with the original."]
+        warnings.append("Source pages with reflowed text and linked Word footnotes: " + ", ".join(map(str, reflowed_notes)) + ".")
+    if unlinked_notes:
+        warnings.append("Word footnote links could not be verified on source pages: " + ", ".join(map(str, unlinked_notes)) + ".")
     if has_widget:
         warnings.append(
             "Compare the signature appearance against the original PDF. A Word draft cannot verify a PDF signature."

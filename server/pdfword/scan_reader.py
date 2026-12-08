@@ -13,7 +13,7 @@ from pypdf import PdfReader, PdfWriter
 
 from model import Rejected
 from scan_font import FAMILIES, WEIGHTS, make_lines
-from verified_pages import append_page, convert_pages
+from verified_pages import convert_pages
 from verified_prose import write_prose
 from verified_table import write_verified_table
 from visual_client import read_image, RecognitionUnavailable
@@ -184,6 +184,59 @@ def printed_mask(image):
     return ink
 
 
+def colour_margin(image):
+    """Isolate a small coloured margin separated from the body by white paper."""
+    pixels = np.asarray(image.convert("RGB"), dtype=np.int16)
+    height, width = pixels.shape[:2]
+    ys, xs = np.where(np.ptp(pixels, axis=2) > 14)
+    if not len(xs) or xs.max() - xs.min() >= width / 4:
+        return None
+    if ys.min() > height * 0.85:
+        bottom = height
+        search = range(int(ys.min()) - 1, int(height * 0.8), -1)
+    elif ys.max() < height * 0.15:
+        bottom = 0
+        search = range(int(ys.max()) + 1, int(height * 0.2))
+    else:
+        return None
+    whitespace = 0
+    for y in search:
+        whitespace = whitespace + 1 if pixels[y].min() >= 245 else 0
+        if whitespace >= max(8, height // 100):
+            return (0, min(y, bottom), width, max(y, bottom))
+    return None
+
+
+def margin_review(sheet, page, destination, cancel, index):
+    from io import BytesIO
+    import pdfplumber
+    from docx.shared import Inches
+    from section_review import new_review_document, page_image, visual_sections, write_page
+
+    if any(obj.type != pdfium.raw.FPDF_PAGEOBJ_IMAGE for obj in page.get_objects()):
+        return None
+    image = page_image(page)
+    margin = colour_margin(image)
+    if margin is None:
+        return None
+    body = image.copy()
+    body.paste("white", margin)
+    with pdfplumber.open(sheet) as pdf:
+        pg = pdf.pages[0]
+        blocks = visual_sections(pg, body, cancel)
+        doc = new_review_document()
+        count = write_page(doc, index, blocks, image, (pg.width, pg.height), start_page=False)
+    # Preserve all original pixels in the isolated band, including adjacent
+    # black lettering. Never substitute a generated signature or a guessed name.
+    doc.add_paragraph("Printed margin detail · retained as an image")
+    buf = BytesIO()
+    image.crop(margin).save(buf, "PNG")
+    buf.seek(0)
+    doc.add_picture(buf, width=Inches(6.1))
+    doc.save(destination)
+    return count, any(b["kind"] == "figure" for b in blocks)
+
+
 def scanned_page(page, destination, cancel):
     objects = list(page.get_objects())
     # Some scanners include an invisible search layer. Read only the pixels.
@@ -290,6 +343,8 @@ def convert_scan(source, destination, cancel):
     tables = 0
     warnings = [NOTICE]
     assembled = None
+    images = 0
+    partial_pages = []
     with (
         TemporaryDirectory(dir=Path(destination).parent) as work,
         pdfium.PdfDocument(source) as pdf,
@@ -313,14 +368,23 @@ def convert_scan(source, destination, cancel):
                         raise
                     try:
                         with closing(pdf[i]) as page:
-                            tables += scanned_page(page, word, cancel)
+                            review = margin_review(sheet, page, word, cancel, i)
+                            if review is None:
+                                tables += scanned_page(page, word, cancel)
+                            else:
+                                tables += review[0]
+                                warnings.append("The isolated coloured margin is preserved as a printed image. Check its details against the original PDF.")
+                                if review[1]:
+                                    partial_pages.append(i + 1)
                     except RecognitionUnavailable as error:
                         raise Rejected(str(error)) from error
                 doc = Document(word)
+                images += len(doc.element.xpath(".//a:blip"))
                 if assembled is None:
                     assembled = doc
                 else:
-                    append_page(assembled, doc, i)
+                    from review_sections import append_review_page
+                    append_review_page(assembled, doc, i)
         if cancel and cancel.exists():
             raise Rejected("Conversion cancelled.")
         final = Path(work) / "visual.docx"
@@ -330,6 +394,11 @@ def convert_scan(source, destination, cancel):
             actual.element.xpath(".//w:bookmarkStart")
         ) != len(reader.pages):
             raise Rejected("The editable results did not retain every page.")
+        if len(actual.element.xpath(".//a:blip")) != images:
+            raise Rejected("The printed images could not be verified.")
+        if partial_pages:
+            warnings.extend(["Incomplete transcription. Some printed regions remain image-only.",
+                             "Incomplete source pages: " + ", ".join(map(str, partial_pages)) + "."])
         if actual.element.xpath(".//w:highlight"):
             warnings.append(
                 "Text highlighted in yellow had conflicting readings. Compare those lines with the original PDF."
@@ -339,7 +408,7 @@ def convert_scan(source, destination, cancel):
         schema=2,
         engine="visual-review",
         pages=len(reader.pages),
-        images=0,
+        images=images,
         tables=tables,
         warnings=list(dict.fromkeys(warnings)),
     )

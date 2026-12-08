@@ -151,3 +151,23 @@ class SectionReviewTests(TestCase):
                     pdf.pages[0], Image.new("RGB", (300, 320)), None
                 )
             self.assertTrue(all(b["kind"] == "figure" for b in blocks))
+
+    def test_unreadable_middle_page_keeps_neighbours_without_cloud(self):
+        with TemporaryDirectory() as td:
+            src, out = Path(td) / "in.pdf", Path(td) / "out.docx"
+            c = Canvas(str(src), pagesize=(300, 320))
+            for i in range(3):
+                if i == 1:
+                    c.translate(150, 80)
+                    c.rotate(90)
+                c.drawString(40, 80, f"Section {i + 1}")
+                c.showPage()
+            c.save()
+            with patch("visual_client.read_image", side_effect=AssertionError):
+                report = review_document(src, out, None)
+            paragraphs = [p.text for p in Document(out).paragraphs]
+            self.assertIn("Page 2 · Not transcribed", paragraphs)
+            self.assertIn("Section 1", paragraphs)
+            self.assertIn("Section 3", paragraphs)
+            self.assertNotIn("Section 2", paragraphs)
+            self.assertTrue(any(w.startswith("Incomplete source pages: 2.") for w in report["warnings"]))

@@ -130,3 +130,32 @@ class PrintedPageTests(TestCase):
         self.assertIn("Only 4 editable words", doc.paragraphs[1].text)
         self.assertEqual(doc.paragraphs[2].text, "Invoice 0032 total 1.20")
         self.assertFalse(doc.element.xpath(".//a:blip | .//w:br[@w:type='page']"))
+
+    def test_column_notes_link_only_unambiguous_pairs_and_keep_continuation(self):
+        from printed_footnotes import column_note_plan, reflow_column_notes
+        doc = Document()
+        groups = []
+        for x, y, size, text, number, first in [
+            (40, 100, 10, "First callout", "1", False),
+            (40, 530, 8, "First note", "1", True),
+            (325, 110, 10, "Second callout", "2", False),
+            (325, 525, 8, "Continued across columns", "", False),
+            (325, 560, 8, "Second note", "2", True),
+        ]:
+            para = doc.add_paragraph()
+            if not first:
+                para.add_run(text)
+            if number:
+                add_run(para, number, self.style, raised=True)
+            if first:
+                para.add_run(text)
+            groups.append((dict(box=(x, y, x + 210, y + 10),
+                                lines=[dict(x=x, size=size)]), [para]))
+        page = SimpleNamespace(width=610, height=790, edges=[
+            dict(orientation="h", x0=x, top=510, width=55) for x in (40, 325)])
+        self.assertIsNone(column_note_plan(groups[:-1], page))
+        reflow_column_notes(doc, column_note_plan(groups, page))
+        self.assertEqual(doc.element.xpath(".//w:footnoteReference/@w:id"), ["1", "2"])
+        root = doc.part.part_related_by(RT.FOOTNOTES).element
+        self.assertEqual(root.xpath("w:footnote[@w:id='1']//w:t/text()", namespaces=doc.element.nsmap),
+                         ["First note", "Continued across columns"])

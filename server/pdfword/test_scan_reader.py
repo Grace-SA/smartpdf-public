@@ -93,3 +93,16 @@ class ScanReaderTests(unittest.TestCase):
                 draw.rectangle((2, 40, 45, 45), fill=ink)
                 with self.assertRaises(Rejected):
                     printed_mask(image)
+
+    def test_only_a_separated_colour_margin_can_be_isolated(self):
+        from scan_reader import colour_margin
+        image = Image.new("RGB", (300, 400), "white")
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((50, 130, 190, 145), fill="black")
+        draw.rectangle((20, 371, 38, 392), fill="blue")
+        band = colour_margin(image)
+        self.assertIsNotNone(band)
+        self.assertLess(band[1], 371)
+        self.assertGreater(band[1], 145)
+        draw.rectangle((30, 140, 100, 150), fill="blue")
+        self.assertIsNone(colour_margin(image))

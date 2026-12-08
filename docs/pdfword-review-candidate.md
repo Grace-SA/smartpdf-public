@@ -50,3 +50,14 @@
 真实本地网页 5 条上传、转换、下载、删除复位流程通过，结果阶段和窄屏保留受限说明及技术引用；下载的 5 份通过实际 Word、共 53 页。20 页整份约 176.72 秒，30 页派生压力样本约 268.57 秒；本轮压力执行没有超过旧 300 秒上限。派生样本明确排除在固定 139 分母之外；时延是非独占 Mac 的观察值，不代表生产容量。
 
 转换器 52 文件清单 SHA-256：`5984fc314daba710352f8a67b1ced1d1ca3a60850d8a80efe2cbcaf7dd757d68`；另 6 个配套文件一致。全量结果 SHA-256：`3f7a9f6690bf57597df531f04837fc3f5712176010ece5e78adf3bb0d4367273`。原始样本、文件名、逐文件数据、模型和渲染仅留本地。交付为基于已推送开发提交的本地候选，依赖现有 macOS 运行时；Linux/CUDA、生产并发、通用可用性仍未验收。
+
+### Page-level recovery and numbered notes
+
+A multi-page review draft identifies source pages with no validated transcription
+in the download and its completion notice. The source-page bookmarks remain in
+order. An all-missing document cannot be delivered. On the opt-in scan route a
+small coloured margin separated by a clear white band can be kept as original
+pixels while the two readers examine the body. Separated column footnotes use
+real Word references when the raised numbers, separator rules and definitions
+agree, including a continuation below the next column's rule. The affected
+page reflows and includes its printed reference for layout comparison.

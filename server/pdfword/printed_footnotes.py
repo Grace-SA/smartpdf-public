@@ -122,3 +122,87 @@ def bind_notes(doc, groups, page):
     config.append(start)
     sec._sectPr.insert(0, config)
     return len(ordered)
+
+
+def column_note_plan(groups, page):
+    """Match raised numbers above and below independent column separator rules."""
+    rules = sorted({
+        (e["x0"], e["top"]) for e in page.edges
+        if e["orientation"] == "h" and 16 <= e["width"] <= page.width * 0.24
+        and page.height * 0.42 < e["top"] < page.height * 0.94
+    })
+    if len(rules) < 2 or any(r[0] - l[0] < 60 for l, r in zip(rules, rules[1:])):
+        return None
+    refs, notes = {}, {}
+    previous = None
+    for spec, paras in groups:
+        first = spec["lines"][0]
+        matches = [rule for rule in rules if -3 <= first["x"] - rule[0] <= 14]
+        below = len(matches) == 1 and spec["box"][1] >= matches[0][1] - 1
+        raised = [r for p in paras for r in p.runs
+                  if r.text.isdecimal() and r._r.xpath("w:rPr/w:position")]
+        if below:
+            if spec.get("adjusted"):
+                return None
+            if raised:
+                if len(raised) != 1 or paras[0].runs[0]._r is not raised[0]._r:
+                    return None
+                n = int(raised[0].text)
+                if n in notes or not 1 <= n <= 999:
+                    return None
+                notes[n] = (raised[0], list(paras), first["size"])
+                previous = n
+            elif previous is not None and abs(notes[previous][2] - first["size"]) < 0.4:
+                # Continuation below the rule in the next column, before its first note.
+                notes[previous][1].extend(paras)
+            else:
+                return None
+        else:
+            for r in raised:
+                n = int(r.text)
+                if n in refs or not 1 <= n <= 999 or spec.get("adjusted"):
+                    return None
+                refs[n] = r
+    if not notes or list(refs) != list(notes) or list(notes) != list(range(min(notes), max(notes) + 1)):
+        return None
+    return refs, notes
+
+
+def reflow_column_notes(doc, plan):
+    """Use flowing paragraphs so Word has room for real, editable page-bottom notes."""
+    refs, notes = plan
+    root = OxmlElement("w:footnotes")
+    for n, kind in [(-1, "separator"), (0, "continuationSeparator")]:
+        note = OxmlElement("w:footnote")
+        note.set(qn("w:id"), str(n))
+        note.set(qn("w:type"), kind)
+        note.append(OxmlElement("w:p"))
+        root.append(note)
+    for para in doc.paragraphs:
+        props = para._p.pPr
+        if props is not None:
+            para._p.remove(props)
+        para.paragraph_format.space_after = Pt(3)
+    for n, (marker, paragraphs, _) in notes.items():
+        ref = refs[n]
+        ref.clear()
+        anchor = OxmlElement("w:footnoteReference")
+        anchor.set(qn("w:id"), str(n))
+        ref._r.append(anchor)
+        marker.clear()
+        marker._r.append(OxmlElement("w:footnoteRef"))
+        note = OxmlElement("w:footnote")
+        note.set(qn("w:id"), str(n))
+        for para in paragraphs:
+            note.append(para._p)
+        root.append(note)
+    part = XmlPart(PackURI("/word/footnotes.xml"), CT.WML_FOOTNOTES, root, doc.part.package)
+    doc.part.relate_to(part, RT.FOOTNOTES)
+    sec = doc.sections[0]
+    sec.left_margin = sec.right_margin = Pt(48)
+    sec.top_margin = sec.bottom_margin = Pt(36)
+    config = OxmlElement("w:footnotePr")
+    start = OxmlElement("w:numStart")
+    start.set(qn("w:val"), str(min(notes)))
+    config.append(start)
+    sec._sectPr.insert(0, config)
