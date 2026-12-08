@@ -22,7 +22,8 @@ RATES = {
     "gpt-6.2-astra": (80, 400),
 }
 PROTOCOL = "v2"
-LIMIT = 80_000_000  # US$8 in tenths of a microdollar, lifetime of the pilot
+LIMIT = 80_000_000  # Default lifetime limit in tenths of a microdollar
+EXTENDED_LIMIT = 400_000_000  # Operator-authorized USD 40 ceiling on the same ledger
 INPUT_BOUND = 65_536  # small fixed raster pair, checked against the count endpoint
 OUTPUT_BOUND = 4096
 INSTRUCTION = """Transcribe the first image (768 x 512) in reading order. The second
@@ -137,7 +138,10 @@ def reserve(db, model, fixture):
     with db:
         db.execute("BEGIN IMMEDIATE")
         used = db.execute("SELECT coalesce(sum(cost), 0) FROM calls").fetchone()[0]
-        if used + worst > LIMIT:
+        limit = (
+            EXTENDED_LIMIT if os.getenv("SMARTPDF_PILOT_BUDGET_USD") == "40" else LIMIT
+        )
+        if used + worst > limit:
             raise RuntimeError("Pilot budget exhausted")
         db.execute(
             "INSERT INTO calls VALUES(?,?,?,?)", (model, fixture, worst, "reserved")

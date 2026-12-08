@@ -5,6 +5,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+from open_specimens import OPEN_CASES, make_open_case
 from ledger_specimens import LEDGERS, pilot_image
 from span_specimens import SPAN_CASES, make_span_case
 
@@ -21,6 +22,7 @@ CASES = (
     "small-decimals",
     *LEDGERS,
     *SPAN_CASES,
+    *OPEN_CASES,
 )
 
 
@@ -39,6 +41,8 @@ def entry(kind, text, box, row=-1, col=-1, rowspan=1, colspan=1):
 def make_case(name):
     if name not in CASES:
         raise ValueError("Unknown synthetic fixture")
+    if name in OPEN_CASES:
+        return make_open_case(name)
     if name in SPAN_CASES:
         return make_span_case(name)
     if name in LEDGERS:
