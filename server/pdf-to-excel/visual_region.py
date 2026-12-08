@@ -144,7 +144,11 @@ def leader_boundary(text, matches, spaces):
 
 
 def checked_table(answers, proposal, page):
-    rows, merges, covered = supported_pair(answers, len(proposal["heights"]))
+    agreement = supported_pair(answers, len(proposal["heights"]))
+    return source_table(*agreement, proposal, page)
+
+
+def source_table(rows, merges, covered, proposal, page):
     left, top, right, bottom = proposal["bbox"]
     glyphs = []
     stream = []
@@ -225,11 +229,69 @@ def checked_table(answers, proposal, page):
     )
 
 
+def tagged_fallback(answers, proposal, page, original):
+    from tagged_region import source_candidate
+    from visual_client import examine_grid
+
+    if len(answers) != 2 or any(a.get("uncertain") is not False for a in answers):
+        raise ValueError("Uncertain visual reading")
+    rows, merges, owners = source_candidate(proposal, page, compact)
+    covered = {pos for pos, owner in owners.items() if pos != owner}
+    table = source_table(rows, merges, covered, proposal, page)
+    readings = []
+    merge_witness = False
+    for answer in answers:
+        raw_rows, spans, _ = matrix(answer)
+        selected = [i for i, row in enumerate(raw_rows) if any(v.strip() for v in row)]
+        index = {old: new for new, old in enumerate(selected)}
+        observed_spans = {}
+        for (r, c), (h, w) in spans.items():
+            retained = [index[i] for i in range(r, r + h) if i in index]
+            if retained:
+                observed_spans[retained[0], c] = (len(retained), w)
+        merge_witness |= observed_spans == merges
+        visual = [raw_rows[i] for i in selected]
+        if len(visual) != len(rows) or any(len(row) != len(rows[0]) for row in visual):
+            raise ValueError("Visual and tagged structures differ")
+        observed = {}
+        for i, row in enumerate(visual):
+            for j, literal in enumerate(row):
+                if not literal.strip():
+                    continue
+                owner = owners[i, j]
+                if owner in observed:
+                    raise ValueError("Multiple visual values in one tagged cell")
+                observed[owner] = literal
+        readings.append(observed)
+    if not merge_witness:
+        raise ValueError("Visual readers did not confirm the tagged merges")
+    disputed = []
+    for cell in table["cells"]:
+        owner = cell["r"], cell["c"]
+        a, b = (reading.get(owner, "") for reading in readings)
+        source_text = cell["text"]
+        if compact(a) == compact(b) == compact(source_text):
+            if a == b or a == source_text or b == source_text:
+                rows[owner[0]][owner[1]] = a if a == b else source_text
+                continue
+        disputed.append(cell)
+    if disputed:
+        if len(disputed) > 16:
+            raise ValueError("Too many source cells require another visual reading")
+        cells = [dict(c, text="") for c in disputed]
+        examine_grid(original, dict(table, cells=cells), False)
+        for crop, expected in zip(cells, disputed):
+            if not crop["text"] or compact(crop["text"]) != compact(expected["text"]):
+                raise ValueError("The printed cell could not be confirmed")
+            rows[crop["r"]][crop["c"]] = crop["text"]
+    return source_table(rows, merges, covered, proposal, page)
+
+
 def region_tables(source, index, original):
     """Propose regions locally. Send only original displayed pixels across the socket."""
     from convert import ruled_tables, ConversionError
     from layout_tables import extract_layout_tables, LayoutError
-    from visual_client import read_image, rendered
+    from visual_client import read_image, rendered, RecognitionUnavailable
 
     models = os.environ.get("PDF_EXCEL_MODELS")
     if not models:
@@ -279,7 +341,13 @@ def region_tables(source, index, original):
                 )
                 answers = read_image("rows", crop)
                 try:
-                    found.append(checked_table(answers, proposal, doc.pages[index]))
+                    try:
+                        table = checked_table(answers, proposal, pg)
+                    except ValueError:
+                        table = tagged_fallback(answers, proposal, pg, original)
+                    found.append(table)
+                except RecognitionUnavailable:
+                    raise
                 except (ValueError, KeyError, TypeError, IndexError):
                     return []
             return found

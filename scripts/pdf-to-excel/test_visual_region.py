@@ -11,7 +11,12 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server/pdf-to-excel"))
 from extended_tables import clipped_rotations
-from visual_region import checked_table, leader_boundary, supported_pair
+from visual_region import (
+    tagged_fallback,
+    checked_table,
+    leader_boundary,
+    supported_pair,
+)
 from quantity_cells import mark_quantities
 from conversion_errors import ReviewRequired
 from visual_client import RecognitionUnavailable
@@ -67,6 +72,53 @@ class VisualRegionTests(unittest.TestCase):
             wrong = dict(reading, rows=[rows[0], last])
             with self.assertRaises(ValueError):
                 checked_table([wrong, wrong], t, page)
+
+    def test_tagged_grid_requires_numeric_glyphs_and_visual_confirmation(self):
+        values = [["Lot", "Qty"], ["001", "12"]]
+        glyphs, tagged_rows, cells = [], [], []
+        for i, row in enumerate(values):
+            children = []
+            for j, text in enumerate(row):
+                ident = 2 * i + j
+                children.append(dict(type="TD", mcids=[ident]))
+                cells.append(dict(r=i, c=j, text=text))
+                for k, ch in enumerate(text):
+                    x, y = 3 + 40 * j + 2 * k, 3 + 10 * i
+                    glyphs.append(
+                        dict(
+                            text=ch,
+                            mcid=ident,
+                            x0=x,
+                            x1=x + 1,
+                            top=y,
+                            bottom=y + 6,
+                            upright=True,
+                            fontname="Test",
+                            size=6,
+                            width=1,
+                        )
+                    )
+            tagged_rows.append(dict(type="TR", children=children))
+        page = SimpleNamespace(
+            chars=glyphs, structure_tree=[dict(type="Table", children=tagged_rows)]
+        )
+        proposal = dict(
+            bbox=[0, 0, 80, 24], heights=[10, 14], widths=[40, 40], cells=cells
+        )
+        good = dict(uncertain=False, rows=values, merges=[])
+        spacer = dict(good, rows=[values[0], ["", ""], values[1]])
+        result = tagged_fallback([spacer, good], proposal, page, None)
+        self.assertEqual(
+            [c["text"] for c in result["cells"]], ["Lot", "Qty", "001", "12"]
+        )
+        typo = dict(good, rows=[values[0], ["001", "21"]])
+        with patch("visual_client.examine_grid") as crops:
+            with self.assertRaisesRegex(ValueError, "could not be confirmed"):
+                tagged_fallback([typo, good], proposal, page, None)
+            self.assertEqual(len(crops.call_args.args[1]["cells"]), 1)
+        cells[-1]["text"] = "21"
+        with self.assertRaisesRegex(ValueError, "contradicts"):
+            tagged_fallback([typo, typo], proposal, page, None)
 
     def test_empty_rows_require_independent_layout_evidence(self):
         a = dict(rows=[["A", "B"], ["1", "2"]], uncertain=False, merges=[])
