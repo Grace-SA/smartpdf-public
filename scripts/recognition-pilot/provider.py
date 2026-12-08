@@ -151,12 +151,19 @@ def reserve(db, model, fixture):
 def run_trial(model, fixture, db, key, transport=post):
     if model not in RATES or (fixture not in CASES and fixture not in PANELS):
         raise ValueError("Unapproved pilot model or fixture")
+    return run_request(
+        model, PROTOCOL + "/" + fixture, payload(model, fixture), db, key, transport
+    )
+
+
+def run_request(model, ledger_case, body, db, key, transport=post):
+    """Execute an operator-validated request on the shared lifetime spending ledger."""
+    if model not in RATES or body.get("model") != model:
+        raise ValueError("Unapproved pilot model")
     if transport is post:
         cutoff = datetime.fromisoformat(os.environ["SMARTPDF_PILOT_EXPIRES_UTC"])
         if cutoff.tzinfo is None or datetime.now(timezone.utc) >= cutoff:
             raise RuntimeError("A future trial expiry with UTC offset is required")
-    body = payload(model, fixture)
-    ledger_case = PROTOCOL + "/" + fixture
     reserve(db, model, ledger_case)
     started = time.monotonic()
     # Timeout, interruption or unknown usage keeps the full reservation in place.

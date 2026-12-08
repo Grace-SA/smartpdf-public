@@ -725,12 +725,28 @@ def convert(source, output, options):
         raise ConversionError("The PDF page structure is damaged.")
     if not 0 < count <= 200:
         raise ConversionError("Choose a PDF with 1–200 pages.")
-    if not isinstance(options, dict) or set(options) - {"pages", "layout", "ocr"}:
+    if not isinstance(options, dict) or set(options) - {
+        "pages",
+        "layout",
+        "ocr",
+        "cloudRecognition",
+    }:
         raise ConversionError("Invalid conversion options.")
     layout = options.get("layout", "tables")
     ocr = options.get("ocr", True)
     if layout not in ("tables", "single") or not isinstance(ocr, bool):
         raise ConversionError("Invalid conversion options.")
+    consent = options.get("cloudRecognition", False)
+    if not isinstance(consent, bool):
+        raise ConversionError("Invalid cloud recognition option.")
+    recognition = None
+    if consent:
+        from ai_recognition import ApprovedRecognition
+
+        try:
+            recognition = ApprovedRecognition(source)
+        except ValueError as error:
+            raise ConversionError(str(error))
     selected = pages_for(options.get("pages", "all"), count)
     from source_fonts import prepared_source
 
@@ -749,7 +765,7 @@ def convert(source, output, options):
                     pages,
                 ):
                     result = convert_pages(
-                        upright, output, selected, count, layout, ocr
+                        upright, output, selected, count, layout, ocr, recognition
                     )
                     if pages:
                         result["warnings"].append(
@@ -758,7 +774,9 @@ def convert(source, output, options):
                             + ". Check table headers and number formatting."
                         )
             else:
-                result = convert_pages(normalized, output, selected, count, layout, ocr)
+                result = convert_pages(
+                    normalized, output, selected, count, layout, ocr, recognition
+                )
             if rotated:
                 result["warnings"].append(
                     "Native sideways text was oriented upright on pages: "
@@ -768,13 +786,14 @@ def convert(source, output, options):
             return result
 
 
-def convert_pages(source, output, selected, count, layout, ocr):
+def convert_pages(source, output, selected, count, layout, ocr, recognition=None):
     tables = []
     warnings = []
     missing = []
     ocr_pages = []
     aligned_pages = []
     leader_pages = set()
+    pilot_enabled = os.path.isabs(os.getenv("PDF_EXCEL_AI_SOCKET", ""))
     with pdfplumber.open(source) as doc:
         if len(doc.pages) != count:
             raise ConversionError("The PDF has an inconsistent page structure.")
@@ -819,12 +838,16 @@ def convert_pages(source, output, selected, count, layout, ocr):
             if index in forms:
                 found = [forms[index]]
             elif image_only:
-                if not ocr:
+                if not ocr and not recognition:
                     raise ConversionError(
                         f"Page {index + 1} needs OCR. Enable scanned-page recognition."
                     )
-                found = scan_tables(page)
-                if not found and models and _ocr is not None:
+                if pilot_enabled and not recognition:
+                    raise ConversionError(
+                        f"Page {index + 1} needs review. Its scanned table has no independently verified local reading."
+                    )
+                found = [] if recognition else scan_tables(page)
+                if not recognition and not found and models and _ocr is not None:
                     from ocr_layout import extract_scan_layout_tables
 
                     try:
@@ -833,8 +856,9 @@ def convert_pages(source, output, selected, count, layout, ocr):
                         )
                     except LayoutError as error:
                         raise ConversionError(str(error))
-                ocr_pages.append(index + 1)
-                if not found:
+                if not recognition:
+                    ocr_pages.append(index + 1)
+                if not recognition and not found:
                     raise ConversionError(
                         f"No reliable table was recognized on scanned page {index + 1}. Try a clearer scan with distinct rows and columns."
                     )
@@ -889,6 +913,27 @@ def convert_pages(source, output, selected, count, layout, ocr):
                 from layout_header_unit import recover as recover_header_unit
 
                 found = [recover_header_unit(t, page, table_from_pdf) for t in found]
+            if pilot_enabled and index not in forms:
+                from ai_recognition import row_count_conflict
+
+                if (
+                    image_only
+                    or not found
+                    or row_count_conflict(page, found, visible_box(page))
+                ):
+                    if not recognition:
+                        raise ConversionError(
+                            f"Page {index + 1} needs review. Local parsing could not verify the table structure."
+                        )
+                    try:
+                        found = [recognition.read(index + 1)]
+                    except (OSError, ValueError, KeyError, TypeError, OverflowError):
+                        raise ConversionError(
+                            f"Page {index + 1} needs review. Its table could not be independently verified."
+                        )
+                    warnings.append(
+                        f"Page {index + 1} was recognized with OpenAI and independently checked."
+                    )
             if not found:
                 missing.append(index + 1)
             if any(t["method"] == "aligned" for t in found):
@@ -897,12 +942,18 @@ def convert_pages(source, output, selected, count, layout, ocr):
 
             context = (
                 page_context(page, found)
-                if not page.rotation and not image_only
+                if not page.rotation
+                and not image_only
+                and all(t["method"] != "verified-ai" for t in found)
                 else ""
             )
             if context:
                 found[0]["sourceContext"] = context
             for j, t in enumerate(found):
+                if t["method"] == "verified-ai":
+                    t.update(page=index + 1, index=j + 1)
+                    tables.append(t)
+                    continue
                 if t.get("method", "").startswith("layout"):
                     t = restore_blank_merges(t, page, ruled_tables)
                     t = restore_fragmented_rows(t, page, table_from_pdf)

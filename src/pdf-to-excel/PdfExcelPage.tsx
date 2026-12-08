@@ -9,6 +9,7 @@ import { LeaveTaskDialog } from "../LeaveTaskDialog";
 type Service = {
   available: boolean;
   ocr: boolean;
+  cloudRecognition?: boolean;
   region: string;
   retentionMinutes: number;
 };
@@ -62,6 +63,7 @@ export function PdfExcelPage() {
   const [file, setFile] = useState<File>();
   const [pages, setPages] = useState("");
   const [layout, setLayout] = useState("tables");
+  const [cloud, setCloud] = useState(false);
   const [ocr, setOcr] = useState(false);
   const [busy, setBusy] = useState(false);
   const [stage, setStage] = useState("");
@@ -164,6 +166,7 @@ export function PdfExcelPage() {
           ? validatePdf(next)
           : "Choose a PDF.";
     setError(problem);
+    setCloud(false);
     setFile(problem ? undefined : next);
   }
   async function start() {
@@ -188,6 +191,7 @@ export function PdfExcelPage() {
         layout,
         ocr: String(ocr),
       });
+      if (cloud && service?.cloudRecognition) params.set("cloud", "1");
       const created = await request<Job>("/jobs?" + params, {
         method: "POST",
         headers: { "Content-Type": "application/pdf" },
@@ -247,6 +251,7 @@ export function PdfExcelPage() {
   function reset() {
     discard();
     setBusy(false);
+    setCloud(false);
     setFile(undefined);
     setJob(undefined);
     setUrl("");
@@ -481,6 +486,25 @@ export function PdfExcelPage() {
                     />{" "}
                     Recognize scanned pages (OCR)
                   </label>
+                  {service?.cloudRecognition && (
+                    <>
+                      <label className="px-check">
+                        <input
+                          type="checkbox"
+                          checked={cloud}
+                          onChange={(e) => setCloud(e.target.checked)}
+                        />
+                        Allow OpenAI to read scanned pages and unclear tables in
+                        this file
+                      </label>
+                      <small>
+                        With your consent, approved pages may be sent to OpenAI
+                        as images and extracted words. OpenAI may retain data
+                        for abuse monitoring. Leave unchecked for local
+                        processing.
+                      </small>
+                    </>
+                  )}
                   {!service?.ocr && (
                     <small>
                       OCR is unavailable on this server. Text-based PDFs are

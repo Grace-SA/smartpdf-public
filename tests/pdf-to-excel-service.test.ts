@@ -66,6 +66,10 @@ describe("PDF to Excel task gateway", () => {
     ));
   it("rejects invalid options", async () =>
     expect((await upload("?layout=evil")).status).toBe(400));
+  it("rejects cloud requests without a configured broker or with duplicate consent flags", async () => {
+    expect((await upload("?ocr=false&cloud=1")).status).toBe(400);
+    expect((await upload("?ocr=false&cloud=1&cloud=0")).status).toBe(400);
+  });
   it("reports unavailable OCR", async () =>
     expect((await upload("?ocr=true")).status).toBe(400));
   it("isolates jobs by session", async () => {
