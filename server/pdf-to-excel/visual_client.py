@@ -29,11 +29,19 @@ def read_image(mode, image, count=0):
             client.sendall(json.dumps(msg).encode() + b"\n")
             with client.makefile("rb") as stream:
                 reply = json.loads(stream.readline(750_001))
+        if reply.get("reason") == "credit":
+            raise RecognitionUnavailable(
+                "The AI allowance or provider credit is unavailable. Local conversion is still available."
+            )
         if not isinstance(reply.get("answers"), list) or len(reply["answers"]) != 2:
             raise ValueError("Recognition was unavailable")
         return reply["answers"]
+    except RecognitionUnavailable:
+        raise
     except (ValueError, OSError, KeyError) as error:
-        raise RecognitionUnavailable("Recognition was unavailable") from error
+        raise RecognitionUnavailable(
+            "Cloud recognition is unavailable. Local conversion is still available."
+        ) from error
 
 
 def rendered(native, maximum_scale):

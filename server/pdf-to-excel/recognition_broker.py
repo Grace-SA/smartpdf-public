@@ -21,6 +21,10 @@ class Unavailable(ValueError):
     pass
 
 
+class CreditStopped(Unavailable):
+    pass
+
+
 def fields(properties):
     return dict(
         type="object",
@@ -113,7 +117,7 @@ def request(endpoint, body, key):
                 "usage_limit_exceeded",
                 "usage_limit_reached",
             ):
-                raise Unavailable("Provider access or credit stopped")
+                raise CreditStopped("Provider access or credit stopped")
             raise RuntimeError("Recognition service unavailable")
         if len(data) > 1_500_000:
             raise ValueError("Response too large")
@@ -136,7 +140,7 @@ def reserve(db, model, period, cap):
     if datetime.now(timezone.utc) >= datetime.fromisoformat(
         os.environ["SMARTPDF_CREDIT_CUTOFF"]
     ):
-        raise Unavailable("Credit eligibility needs renewed verification")
+        raise CreditStopped("Credit eligibility needs renewed verification")
     a, b = MODELS[model]
     worst = MAX_INPUT * a + MAX_OUTPUT * b
     with db:
@@ -144,13 +148,13 @@ def reserve(db, model, period, cap):
         if db.execute(
             "SELECT 1 FROM requests WHERE state='blocked' LIMIT 1"
         ).fetchone():
-            raise Unavailable("Provider credit stopped")
+            raise CreditStopped("Provider credit stopped")
         lifetime, current = db.execute(
             "SELECT coalesce(sum(units),0),coalesce(sum(case when period=? then units else 0 end),0) FROM requests",
             (period,),
         ).fetchone()
         if lifetime + worst > cap or current + worst > 160 * UNIT:
-            raise Unavailable("Recognition budget exhausted")
+            raise CreditStopped("Recognition budget exhausted")
         rid = uuid.uuid4().hex
         db.execute(
             "INSERT INTO requests VALUES(?,?,?,?,?)",
@@ -225,6 +229,8 @@ def serve(socket_path, ledger_path, read):
                 with ThreadPoolExecutor(max_workers=2) as pool:
                     answers = list(pool.map(lambda m: read(m, msg), MODELS))
                 result = dict(answers=answers)
+            except CreditStopped:
+                result = dict(unavailable=True, reason="credit")
             except Exception:
                 result = dict(unavailable=True)
             try:
