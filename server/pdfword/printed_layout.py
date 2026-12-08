@@ -735,6 +735,12 @@ def placed_page(doc, blocks, page, native, image, index, trusted, signature_boxe
         if plan:
             reflow_column_notes(doc, plan)
             mark(doc.paragraphs[0], index)
+            if all(part.height <= 3 * sy and part.width >= 12 * part.height
+                   for _, _, part in pieces) and not signature_boxes:
+                # The residue consists only of printed separator lines. Word
+                # draws its own footnote separators as the notes reflow.
+                doc.add_paragraph("Reflowed source columns · editable numbered notes")
+                return 0, 0
             doc.add_page_break()
             doc.add_paragraph("Printed reference · compare columns and numbered notes")
             buf = BytesIO()

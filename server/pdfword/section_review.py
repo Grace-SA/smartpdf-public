@@ -127,12 +127,97 @@ def overlapping_lines(page, native):
     return physical
 
 
+def excerpt_order(rows):
+    from layout import order_blocks
+
+    return order_blocks([dict(row, bbox=row["box"]) for row in rows])
+
+
+def unobstructed_excerpt(page, native, source_page, band=None):
+    """Corroborate a local excerpt outside filled drawings on a mixed-orientation page."""
+    import ctypes
+    from PIL import ImageChops
+
+    if source_page.rotation or not any(not c["upright"] for c in page.chars):
+        return None
+    # Work on a disposable copy. Only remove text objects. Leave paint, masks
+    # and drawing order intact, and never export anything inside removed bounds.
+    wr = PdfWriter()
+    wr.add_page(source_page)
+    data = BytesIO()
+    wr.write(data)
+    with pdfium.PdfDocument(data.getvalue()) as clone, closing(clone[0]) as target:
+        raw = pdfium.raw
+        text = []
+        excluded = {}
+        objects = list(target.get_objects())
+        if len(objects) > 2000:
+            return None
+        for obj in objects:
+            if obj.type == raw.FPDF_PAGEOBJ_TEXT:
+                text.append((obj, obj.get_bounds()))
+            elif obj.type == raw.FPDF_PAGEOBJ_PATH:
+                fill, stroke = ctypes.c_int(), ctypes.c_int()
+                if not raw.FPDFPath_GetDrawMode(obj, fill, stroke):
+                    return None
+                l, b, r, t = obj.get_bounds()
+                if fill.value and min(r-l, t-b) > 2:
+                    for prior, bounds in text:
+                        if box_overlap((l,b,r,t), bounds) > 0:
+                            excluded[prior] = bounds
+            else:
+                return None
+        if band is not None:
+            lo, hi = band
+            for prior, bounds in text:
+                if bounds[1] < lo or bounds[3] > hi:
+                    excluded[prior] = bounds
+        if not excluded or len(excluded) == len(text):
+            return None
+        areas = []
+        for obj, (l,b,r,t) in excluded.items():
+            areas.append((l-1, page.height-t-1, r+1, page.height-b+1))
+            target.remove_obj(obj)
+            obj.close()
+        try:
+            visible_print(target)
+        except ValueError:
+            if band is not None:
+                return None
+            # Keep the recheck bounded. A failed character test in one band
+            # cannot certify that band or prevent testing a disjoint one.
+            rows = []
+            for i in range(4):
+                region = (i * page.height / 4, (i + 1) * page.height / 4)
+                rows.extend(unobstructed_excerpt(page, native, source_page, region) or [])
+            return excerpt_order(rows) or None
+        changes = ImageChops.difference(page_image(native), page_image(target))
+        sx, sy = changes.width / page.width, changes.height / page.height
+        upright = page.filter(lambda obj: obj.get("upright", True))
+        try:
+            blocks = overlapping_lines(upright, target)
+        except Rejected:
+            return None
+        result = []
+        for row in blocks:
+            l,t,r,b = row["box"]
+            rect = (math.floor(l*sx)-1, math.floor(t*sy)-1,
+                    math.ceil(r*sx)+1, math.ceil(b*sy)+1)
+            if (row["kind"] == "prose" and not any(box_overlap(row["box"], area) for area in areas)
+                    and changes.crop(rect).getbbox() is None):
+                result.append(row)
+        return result or None
+
+
 def native_sections(page, native, source_page):
     # Confirm visible ink before using ANY string from a local PDF text layer.
     # If the independent readers disagree, no source-layer text is exported.
     try:
         visible_print(native)
     except ValueError as exc:
+        excerpt = unobstructed_excerpt(page, native, source_page)
+        if excerpt:
+            return excerpt
         raise Rejected(
             "The native text could not be matched to the visible page."
         ) from exc
@@ -148,7 +233,11 @@ def native_sections(page, native, source_page):
     page = page.dedupe_chars(tolerance=0.05)
     chars = page.chars
     if any(not c["upright"] for c in chars):
-        raise Rejected("Rotated characters could not be independently verified on this page.")
+        upright = page.filter(lambda obj: obj.get("upright", True))
+        if not upright.chars:
+            raise Rejected("Rotated characters could not be independently verified on this page.")
+        # Only spatially matched upright lines are eligible for a local excerpt.
+        return excerpt_order(overlapping_lines(upright, native))
     if not 1 <= len(chars) <= 25000 or any(not c["text"].isprintable() for c in chars):
         raise Rejected("The page contains unsupported native text.")
     with closing(native.get_textpage()) as tp:
@@ -460,7 +549,7 @@ def group_lines(words):
     return groups
 
 
-def write_page(doc, index, blocks, im, size, *, start_page=True):
+def write_page(doc, index, blocks, im, size, *, start_page=True, compact_review=False):
     if not any(b["kind"] != "figure" for b in blocks):
         raise Rejected("No editable content could be recovered.")
     if index and start_page:
@@ -480,9 +569,20 @@ def write_page(doc, index, blocks, im, size, *, start_page=True):
             f"Only {count} editable words could be recovered. Other printed text could not be independently matched to the page. Check the original PDF before using this excerpt."
         )
         for value in values:
-            doc.add_paragraph(value)
+            paragraph = doc.add_paragraph()
+            paragraph.paragraph_format.space_after = Pt(0)
+            paragraph.paragraph_format.line_spacing = 1.0
+            paragraph.add_run(value).font.size = Pt(10)
         return 0
+    if compact_review:
+        section = doc.sections[0]
+        section.page_width, section.page_height = map(Pt, size)
+        section.left_margin = section.right_margin = Pt(36)
+        section.top_margin = section.bottom_margin = Pt(30)
     title = doc.add_paragraph(f"Page {index + 1} · Editable review", style="Heading 1")
+    if compact_review:
+        title.runs[0].font.size = Pt(12)
+        title.paragraph_format.space_before = title.paragraph_format.space_after = Pt(0)
     mark(title, index)
     doc.add_paragraph(
         "Compare the editable text with the printed reference. Yellow marks indicate uncertain text or structure. The text follows reading order and may use more pages."
@@ -527,6 +627,9 @@ def write_page(doc, index, blocks, im, size, *, start_page=True):
             para = doc.add_paragraph(
                 style="Heading 2" if b["kind"] == "heading" else None
             )
+            if compact_review and b["kind"] == "heading":
+                para.paragraph_format.space_before = Pt(3)
+                para.paragraph_format.space_after = Pt(1)
             if b.get("superscripts"):
                 for literal in re.split(r"([⁰¹²³⁴⁵⁶⁷⁸⁹]+)", b["text"]):
                     if literal:
@@ -548,6 +651,38 @@ def write_page(doc, index, blocks, im, size, *, start_page=True):
                 run = para.add_run(b["text"])
                 if b["review"]:
                     run.font.highlight_color = WD_COLOR_INDEX.YELLOW
+    if compact_review:
+        from docx.oxml import OxmlElement
+        from docx.oxml.ns import qn
+        from printed_layout import set_picture_position
+
+        # Section assembly copies body XML, so page-specific formatting must
+        # travel on the paragraphs themselves, including heading runs.
+        for para in doc.paragraphs:
+            fmt = para.paragraph_format
+            fmt.space_before = Pt(0)
+            fmt.space_after = Pt(1)
+            fmt.line_spacing = 1.0
+            fmt.keep_with_next = False
+            fmt.widow_control = False
+            for run in para.runs:
+                run.font.size = Pt(11 if para.style.name.startswith("Heading") else 10)
+        thumb = min(size[0] * 0.26, 160 * im.width / im.height)
+        buf = BytesIO()
+        reference.save(buf, "PNG")
+        if buf.tell() > 8 * 1024**2:
+            raise Rejected("The printed reference exceeds the supported image size.")
+        buf.seek(0)
+        run = title.add_run()
+        run.add_picture(buf, width=Pt(thumb))
+        set_picture_position(run, size[0] - 36 - thumb, 30)
+        anchor = run._r.xpath(".//wp:anchor")[0]
+        anchor.set("behindDoc", "0")
+        anchor.set("distL", "76200")
+        wrap = OxmlElement("wp:wrapSquare")
+        wrap.set("wrapText", "left")
+        anchor.replace(anchor.find(qn("wp:wrapNone")), wrap)
+        return tables
     doc.add_page_break()
     doc.add_paragraph(f"Page {index + 1} · Printed reference", style="Heading 1")
     doc.add_paragraph(
@@ -761,13 +896,14 @@ def review_document(source, destination, cancel, *, cloud=False):
                         image,
                         (pg.width, pg.height),
                         start_page=False,
+                        compact_review=cloud and len(reader.pages) > 1 and min(pg.width, pg.height) >= 360,
                     )
                     expected_images += int(not page_partial)
                 else:
                     placed += 1
                     num_tables += result[0]
                     expected_images += result[1]
-                if any(p.text == "Printed reference · compare columns and numbered notes" for p in candidate.paragraphs):
+                if any(p.text in ("Printed reference · compare columns and numbered notes", "Reflowed source columns · editable numbered notes") for p in candidate.paragraphs):
                     reflowed_notes.append(index + 1)
                 # A printed note number can survive as editable text even if
                 # the callout could not be linked. Disclose this on both surfaces.

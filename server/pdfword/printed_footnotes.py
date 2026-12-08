@@ -165,12 +165,12 @@ def column_note_plan(groups, page):
                 refs[n] = r
     if not notes or list(refs) != list(notes) or list(notes) != list(range(min(notes), max(notes) + 1)):
         return None
-    return refs, notes
+    return refs, notes, len(rules)
 
 
 def reflow_column_notes(doc, plan):
     """Use flowing paragraphs so Word has room for real, editable page-bottom notes."""
-    refs, notes = plan
+    refs, notes, columns = plan
     root = OxmlElement("w:footnotes")
     for n, kind in [(-1, "separator"), (0, "continuationSeparator")]:
         note = OxmlElement("w:footnote")
@@ -182,7 +182,16 @@ def reflow_column_notes(doc, plan):
         props = para._p.pPr
         if props is not None:
             para._p.remove(props)
-        para.paragraph_format.space_after = Pt(3)
+        para.paragraph_format.space_before = para.paragraph_format.space_after = Pt(0)
+        para.paragraph_format.line_spacing = 1.0
+        para.paragraph_format.widow_control = False
+        # A soft break encodes a printed column's line ending. Leave the words
+        # and their formatting intact and let Word wrap them to its columns.
+        for br in para._p.xpath(".//w:br"):
+            space = OxmlElement("w:t")
+            space.set(qn("xml:space"), "preserve")
+            space.text = " "
+            br.getparent().replace(br, space)
     for n, (marker, paragraphs, _) in notes.items():
         ref = refs[n]
         ref.clear()
@@ -199,8 +208,12 @@ def reflow_column_notes(doc, plan):
     part = XmlPart(PackURI("/word/footnotes.xml"), CT.WML_FOOTNOTES, root, doc.part.package)
     doc.part.relate_to(part, RT.FOOTNOTES)
     sec = doc.sections[0]
-    sec.left_margin = sec.right_margin = Pt(48)
-    sec.top_margin = sec.bottom_margin = Pt(36)
+    sec.left_margin = sec.right_margin = Pt(32)
+    sec.top_margin = sec.bottom_margin = Pt(28)
+    cols = sec._sectPr.find(qn("w:cols"))
+    if cols is not None:
+        cols.set(qn("w:num"), str(min(3, columns)))
+        cols.set(qn("w:space"), "200")
     config = OxmlElement("w:footnotePr")
     start = OxmlElement("w:numStart")
     start.set(qn("w:val"), str(min(notes)))

@@ -106,3 +106,23 @@ class ScanReaderTests(unittest.TestCase):
         self.assertGreater(band[1], 145)
         draw.rectangle((30, 140, 100, 150), fill="blue")
         self.assertIsNone(colour_margin(image))
+
+    def test_rotated_native_label_selects_structure_reader_after_native_rejection(self):
+        from contextlib import closing
+        import pypdfium2 as pdfium
+        from reportlab.pdfgen.canvas import Canvas
+        from scan_reader import needs_section_reading
+
+        with TemporaryDirectory() as folder:
+            src = Path(folder) / "text.pdf"
+            c = Canvas(str(src), pagesize=(300, 400))
+            for angle in (0, 90):
+                c.translate(90, 100)
+                c.rotate(angle)
+                c.drawString(0, 0, "Gauge ID 00402")
+                c.showPage()
+            c.save()
+            with pdfium.PdfDocument(src) as pdf:
+                for index, expected in enumerate([False, True]):
+                    with closing(pdf[index]) as page:
+                        self.assertEqual(needs_section_reading(page), expected)

@@ -61,3 +61,16 @@ pixels while the two readers examine the body. Separated column footnotes use
 real Word references when the raised numbers, separator rules and definitions
 agree, including a continuation below the next column's rule. The affected
 page reflows and includes its printed reference for layout comparison.
+
+Mixed-orientation native pages can provide a marked local excerpt from visibly
+corroborated upright lines. Where a filled drawing covers prior text, only
+lines outside the excluded objects with unchanged rendered pixels are eligible.
+In cloud mode, a rejected native page with rotated text or mixed printable
+text and images goes directly to the structure readers. The service keeps the
+source page order and marks unresolved regions for comparison.
+
+Numbered notes can wrap into source-like Word columns with editable references.
+When the remaining artwork consists only of separator rules, the Word page
+uses native footnote separators. Multi-page reflow sections on ordinary paper
+sizes can include the full-resolution printed reference as an inset on the same
+page. Editing or using different fonts may change pagination.

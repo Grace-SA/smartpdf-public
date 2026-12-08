@@ -237,6 +237,31 @@ def margin_review(sheet, page, destination, cancel, index):
     return count, any(b["kind"] == "figure" for b in blocks)
 
 
+def needs_section_reading(page):
+    raw = pdfium.raw
+    objects = list(page.get_objects())
+    text = [obj for obj in objects if obj.type == raw.FPDF_PAGEOBJ_TEXT
+            and raw.FPDFTextObj_GetTextRenderMode(obj) in (0, 1, 2)]
+    return (bool(page.get_rotation())
+            or any(abs(obj.get_matrix().b) > 0.01 or abs(obj.get_matrix().c) > 0.01 for obj in text)
+            or bool(text and any(obj.type == raw.FPDF_PAGEOBJ_IMAGE for obj in objects)))
+
+
+def read_complex_page(sheet, page, destination, cancel, index):
+    """Read the rendered source orientation once, after opt-in and native rejection."""
+    import pdfplumber
+    from section_review import new_review_document, page_image, visual_sections, write_page
+
+    image = page_image(page)
+    doc = new_review_document()
+    with pdfplumber.open(sheet) as pdf:
+        pg = pdf.pages[0]
+        blocks = visual_sections(pg, image, cancel)
+        tables = write_page(doc, index, blocks, image, (pg.width, pg.height), start_page=False)
+    doc.save(destination)
+    return tables, any(b["kind"] == "figure" for b in blocks)
+
+
 def scanned_page(page, destination, cancel):
     objects = list(page.get_objects())
     # Some scanners include an invisible search layer. Read only the pixels.
@@ -368,12 +393,17 @@ def convert_scan(source, destination, cancel):
                         raise
                     try:
                         with closing(pdf[i]) as page:
-                            review = margin_review(sheet, page, word, cancel, i)
+                            complex_page = needs_section_reading(page)
+                            review = (read_complex_page(sheet, page, word, cancel, i)
+                                      if complex_page else margin_review(sheet, page, word, cancel, i))
                             if review is None:
                                 tables += scanned_page(page, word, cancel)
                             else:
                                 tables += review[0]
-                                warnings.append("The isolated coloured margin is preserved as a printed image. Check its details against the original PDF.")
+                                if complex_page:
+                                    warnings.append(f"Source page {i + 1} was read from its printed layout. Compare the reading order with the original PDF.")
+                                else:
+                                    warnings.append("The isolated coloured margin is preserved as a printed image. Check its details against the original PDF.")
                                 if review[1]:
                                     partial_pages.append(i + 1)
                     except RecognitionUnavailable as error:

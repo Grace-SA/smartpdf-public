@@ -171,3 +171,26 @@ class SectionReviewTests(TestCase):
             self.assertIn("Section 3", paragraphs)
             self.assertNotIn("Section 2", paragraphs)
             self.assertTrue(any(w.startswith("Incomplete source pages: 2.") for w in report["warnings"]))
+
+    def test_rotated_axis_and_covered_label_do_not_disclose_hidden_print(self):
+        with TemporaryDirectory() as td:
+            src, out = Path(td) / "mixed.pdf", Path(td) / "out.docx"
+            c = Canvas(str(src), pagesize=(400, 600))
+            c.drawString(30, 520, "Original document 00172")
+            c.drawString(30, 470, "Protected old label")
+            c.rect(28, 466, 190, 19, fill=1, stroke=0)
+            c.saveState()
+            c.translate(290, 170)
+            c.rotate(90)
+            c.drawString(0, 0, "Axis 3")
+            c.restoreState()
+            c.line(30, 300, 240, 300)
+            c.drawString(30, 90, "Verified reading 19.80")
+            c.save()
+            with patch("visual_client.read_image", side_effect=AssertionError):
+                result = review_document(src, out, None)
+            paragraphs = [p.text for p in Document(out).paragraphs]
+            self.assertIn("Original document 00172", paragraphs)
+            self.assertIn("Verified reading 19.80", paragraphs)
+            self.assertNotIn("Protected", " ".join(paragraphs))
+            self.assertTrue(any("Incomplete transcription." in w for w in result["warnings"]))
