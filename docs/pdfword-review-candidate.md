@@ -74,3 +74,10 @@ When the remaining artwork consists only of separator rules, the Word page
 uses native footnote separators. Multi-page reflow sections on ordinary paper
 sizes can include the full-resolution printed reference as an inset on the same
 page. Editing or using different fonts may change pagination.
+
+A partial native excerpt uses the source paper size and reading-order paragraph
+groups. Matching margins, line height and vertical spacing allow a wrapped line
+to join its predecessor. Omitted regions and list items break the group. On the
+consented multi-page review path, an unannotated native page may use the strict
+prose converter when its printed pixels match the original. The result records
+which pages were verified locally.

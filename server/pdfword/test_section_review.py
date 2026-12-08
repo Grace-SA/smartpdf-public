@@ -194,3 +194,15 @@ class SectionReviewTests(TestCase):
             self.assertIn("Verified reading 19.80", paragraphs)
             self.assertNotIn("Protected", " ".join(paragraphs))
             self.assertTrue(any("Incomplete transcription." in w for w in result["warnings"]))
+
+    def test_excerpt_groups_wrapped_prose_and_preserves_boundaries(self):
+        from section_review import excerpt_paragraphs
+
+        def line(y, text, kind="prose"):
+            return dict(box=(20, y, 160, y + 10), kind=kind, text=text)
+        rows = [line(20, "An editable paragraph"), line(32, "continues on this line."),
+                line(44, "1. Separate entry"), line(56, "", "figure"), line(68, "Another entry")]
+        self.assertEqual(excerpt_paragraphs(rows), [
+            "An editable paragraph continues on this line.", "1. Separate entry", "Another entry"])
+        self.assertEqual(excerpt_paragraphs([rows[0], line(32, "2. Next item")]),
+                         ["An editable paragraph", "2. Next item"])

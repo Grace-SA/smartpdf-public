@@ -549,17 +549,47 @@ def group_lines(words):
     return groups
 
 
+def excerpt_paragraphs(blocks):
+    """Join only nearby wrapped lines in the same column, retaining omitted-region barriers."""
+    paragraphs = []
+    previous = None
+    for row in excerpt_order(blocks):
+        if row["kind"] != "prose" or not row.get("text", "").strip():
+            previous = None
+            continue
+        value = row["text"]
+        joins = False
+        if previous is not None:
+            left, top, right, bottom = row["box"]
+            x, y, end, base = previous["box"]
+            height = bottom - top
+            # Continued prose shares its margin and type size. Hanging labels,
+            # numbered items, short captions and column changes start new paragraphs.
+            joins = (height > 0 and abs(left - x) <= max(1.0, height * 0.2)
+                     and 0.72 * height <= base - y <= 1.4 * height
+                     and 0 < top - y <= height * 1.95
+                     and end - x >= max(height * 7, (right - left) * 0.73)
+                     and not re.match(r"^[•▪◦]|^\(?[0-9A-Za-z]{1,3}[.)]\s", value)
+                     and not re.search(r"[.!?:;]\s*$", previous["text"]))
+        if joins:
+            paragraphs[-1] += " " + value
+        else:
+            paragraphs.append(value)
+        previous = row
+    return paragraphs
+
+
 def write_page(doc, index, blocks, im, size, *, start_page=True, compact_review=False):
     if not any(b["kind"] != "figure" for b in blocks):
         raise Rejected("No editable content could be recovered.")
     if index and start_page:
         doc.add_page_break()
     if any(b.get("partial_overprint") for b in blocks):
-        values = [
-            b["text"]
-            for b in blocks
-            if b["kind"] != "figure" and b.get("text", "").strip()
-        ]
+        values = excerpt_paragraphs(blocks)
+        section = doc.sections[0]
+        section.page_width, section.page_height = map(Pt, size)
+        section.left_margin = section.right_margin = Pt(min(36, size[0] * 0.07))
+        section.top_margin = section.bottom_margin = Pt(min(30, size[1] * 0.06))
         count = sum(len(v.split()) for v in values)
         title = doc.add_paragraph(
             f"Page {index + 1} · Partial transcription", style="Heading 1"
@@ -744,6 +774,7 @@ def review_document(source, destination, cancel, *, cloud=False):
     omitted_pages = []
     unlinked_notes = []
     reflowed_notes = []
+    locally_verified = []
     num_tables = 0
     expected_images = 0
     with ExitStack() as stack:
@@ -788,6 +819,30 @@ def review_document(source, destination, cancel, *, cloud=False):
                 closing(working[0]) as native,
             ):
                 pg = layout_source.pages[index] if src.rotation else parsed.pages[0]
+                # A signature on the cover does not make every subsequent page
+                # a visual recognition task. The strict converter must accept the
+                # page unchanged and its printed pixels must match the input.
+                if (cloud and len(reader.pages) > 1 and not src.rotation
+                        and not src.get("/Annots") and not pg.images
+                        and page_image(native).tobytes() == image.tobytes()):
+                    from verified_prose import convert_prose
+                    from review_sections import append_review_page
+
+                    native_docx = Path(tmp) / "strict-page.docx"
+                    try:
+                        convert_prose(single, native_docx, tmp, cancel)
+                    except Rejected:
+                        if cancel and cancel.exists():
+                            raise
+                    else:
+                        candidate = Document(native_docx)
+                        if doc is None:
+                            doc = candidate
+                        else:
+                            append_review_page(doc, candidate, index)
+                        placed += 1
+                        locally_verified.append(index + 1)
+                        continue
                 trusted = False
                 signature_boxes = []
                 if cloud:
@@ -941,7 +996,7 @@ def review_document(source, destination, cancel, *, cloud=False):
         if final.stat().st_size > 30 * 1024**2 or (cancel and cancel.exists()):
             raise Rejected("The document exceeds the result limit or was cancelled.")
         final.replace(destination)
-    label = CLOUD if cloud else LOCAL
+    label = CLOUD if cloud and len(locally_verified) < len(reader.pages) else LOCAL
     warnings = [
         label
         + " Editable reading-order draft with printed page references. Compare highlighted text, tables and outlined regions against the original."
@@ -974,6 +1029,8 @@ def review_document(source, destination, cancel, *, cloud=False):
         warnings.append("Source pages with reflowed text and linked Word footnotes: " + ", ".join(map(str, reflowed_notes)) + ".")
     if unlinked_notes:
         warnings.append("Word footnote links could not be verified on source pages: " + ", ".join(map(str, unlinked_notes)) + ".")
+    if locally_verified:
+        warnings.append("Source pages verified locally: " + ", ".join(map(str, locally_verified)) + ".")
     if has_widget:
         warnings.append(
             "Compare the signature appearance against the original PDF. A Word draft cannot verify a PDF signature."
