@@ -18,6 +18,9 @@ class DeadlineTests(unittest.TestCase):
         for pages in [None, 0, -1, 201, True, '200', 1, 20]:
             self.assertEqual(local_runner.task_seconds(pages, policy), 600)
         self.assertEqual(local_runner.task_seconds(21, policy), 630)
+        self.assertEqual(local_runner.task_seconds(21, policy, cloud=True), 1260)
+        self.assertEqual(local_runner.task_seconds(None, policy, cloud=True), 600)
+        self.assertEqual(local_runner.task_seconds(200, policy, cloud=True), 6000)
         self.assertEqual(local_runner.task_seconds(86, policy), 2580)
         self.assertEqual(local_runner.task_seconds(196, policy), 5880)
         self.assertEqual(local_runner.task_seconds(200, policy), 6000)

@@ -2,6 +2,7 @@
   "localWorkerSeconds": 600,
   "includedPages": 20,
   "additionalPageSeconds": 30,
+  "cloudSecondsPerPage": 60,
   "maxLocalWorkerSeconds": 6000,
   "workerGuardSeconds": 6030,
   "queuedTaskSeconds": 18150,

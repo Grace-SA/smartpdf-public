@@ -12,11 +12,12 @@ def emit(**value):
     print(json.dumps(value), flush=True)
 
 
-def task_seconds(pages, policy):
+def task_seconds(pages, policy, *, cloud=False):
     if type(pages) is not int or not 1 <= pages <= 200:
         return policy['localWorkerSeconds']
-    return min(policy['maxLocalWorkerSeconds'], policy['localWorkerSeconds']
-               + max(0, pages-policy['includedPages'])*policy['additionalPageSeconds'])
+    native = policy['localWorkerSeconds'] + max(0, pages - policy['includedPages']) * policy['additionalPageSeconds']
+    budget = max(native, pages * policy['cloudSecondsPerPage']) if cloud else native
+    return min(policy['maxLocalWorkerSeconds'], budget)
 
 
 def run(directory):
@@ -44,11 +45,14 @@ def run(directory):
         emit(state="checking")
         # The initial alarm bounds preflight too. Invalid inputs still get the
         # ordinary converter rejection, never a larger unverified page budget.
+        settings = directory / "options.json"
+        consented = bool(os.environ.get("PDFWORD_AI_SOCKET") and settings.exists()
+                         and json.loads(settings.read_text()).get("cloudRecognition") is True)
         try:
-            pages = preflight(directory / 'input.pdf')
+            pages = preflight(directory / 'input.pdf', review_signatures=consented)
         except (OSError, ValueError):
             pages = None
-        budget = task_seconds(pages, policy)
+        budget = task_seconds(pages, policy, cloud=consented)
         signal.alarm(budget)
         emit(state='checking', timeLimitSeconds=budget)
         try:
@@ -62,9 +66,6 @@ def run(directory):
             if cancel.exists():
                 raise
             from section_review import review_document
-            settings = directory / "options.json"
-            consented = (os.environ.get("PDFWORD_AI_SOCKET") and settings.exists()
-                         and json.loads(settings.read_text()).get("cloudRecognition") is True)
             if consented:
                 from scan_reader import convert_scan
                 report = convert_scan(directory / "input.pdf", directory / "output.docx", cancel)
