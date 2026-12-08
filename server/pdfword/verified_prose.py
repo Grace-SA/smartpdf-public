@@ -11,6 +11,7 @@ import pypdfium2 as pdfium
 from docx import Document
 from docx.enum.section import WD_SECTION_START
 from docx.shared import Pt, RGBColor
+from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from pypdf import PdfReader
 
@@ -61,6 +62,16 @@ def font_style(c, stroke_bands=()):
         any(n in name for n in ("italic", "oblique")),
         tuple(round(v * 255) for v in color),
     )
+
+
+def uniform_tracking(gaps):
+    """Return Word character spacing in twips for a consistent PDF adjustment."""
+    if len(gaps) < 2 or abs(sum(gaps)) < 0.5:
+        return 0
+    units = round(20 * sum(gaps) / len(gaps))
+    if abs(units) > 15 or any(abs(gap - units / 20) > 0.16 for gap in gaps):
+        return 0
+    return units
 
 
 def source_pages(path):
@@ -120,6 +131,7 @@ def source_pages(path):
                 if max(baselines) - min(baselines) > 0.75:
                     raise NeedsReview("The line has multiple baselines.")
                 runs = []
+                gaps = []
                 prev = None
                 for c in chars:
                     matrix = c["matrix"]
@@ -132,6 +144,8 @@ def source_pages(path):
                     style = font_style(c, stroke_bands)
                     if prev:
                         gap = c["x0"] - prev["x1"]
+                        if prev["text"].strip() and c["text"].strip() and gap <= style[1] * 0.20:
+                            gaps.append(gap)
                         if gap > max(10, style[1] * 1.15):
                             raise NeedsReview("The line has separate columns.")
                         if gap > style[1] * 0.20 and not (
@@ -140,23 +154,22 @@ def source_pages(path):
                             marks = [
                                 sp
                                 for sp in spaces[round(matrix[5], 1)]
-                                if prev["x1"] - 0.1 <= sp["x0"]
-                                and sp["x1"] <= c["x0"] + 0.1
+                                if prev["x1"] < (sp["x0"] + sp["x1"]) / 2 < c["x0"]
                             ]
-                            space_style = (
-                                font_style(marks[0], stroke_bands)
-                                if len(marks) == 1
-                                else runs[-1][1]
-                            )
-                            if runs[-1][1] != space_style:
-                                runs.append(["", space_style])
-                            runs[-1][0] += " "
+                            # Preserve each explicit printed space, including its font.
+                            # A visual word gap without a space glyph contributes one.
+                            marks.sort(key=lambda mark: mark["x0"])
+                            styles = [font_style(mark, stroke_bands) for mark in marks]
+                            for space_style in styles or [runs[-1][1]]:
+                                if runs[-1][1] != space_style:
+                                    runs.append(["", space_style])
+                                runs[-1][0] += " "
                     if not runs or runs[-1][1] != style:
                         runs.append(["", style])
                     runs[-1][0] += c["text"]
                     prev = c
                 text = "".join(r[0] for r in runs)
-                if text != line["text"]:
+                if re.sub(r" +", " ", text) != line["text"]:
                     raise NeedsReview("Readers disagree on words or spacing.")
                 lines.append(
                     dict(
@@ -164,6 +177,7 @@ def source_pages(path):
                         runs=runs,
                         x=line["x0"],
                         right=line["x1"],
+                        tracking=uniform_tracking(gaps) if len(runs) == 1 else 0,
                         baseline=baselines[0],
                         size=max(r[1][1] for r in runs),
                     )
@@ -202,16 +216,24 @@ def write_prose(pages, destination):
             section.right_margin
         ) = Pt(0)
         previous = None
+        emitted_bottom = 0.0
+        paragraph_spacing = 0.0
         for line in page["lines"]:
             measure = line["size"]
+            bottom = line["baseline"] + 0.23 * measure
+            # Word places the baseline relative to the bottom of an exact line.
+            # Use the source baseline advance for tight leading to avoid drift.
+            advance = bottom - emitted_bottom
+            spacing = min(measure * 1.2, advance)
             continuation = (
                 previous is not None
                 and abs(previous["x"] - line["x"]) < 1
                 and previous["runs"][-1][1] == line["runs"][0][1]
-                and abs(line["baseline"] - previous["baseline"] - measure * 1.2) <= 0.9
+                and abs(advance - paragraph_spacing) <= 0.05
             )
             if continuation:
                 para.add_run().add_break()
+                emitted_bottom += paragraph_spacing
             else:
                 para = doc.add_paragraph()
                 fmt = para.paragraph_format
@@ -219,18 +241,19 @@ def write_prose(pages, destination):
                 fmt.keep_with_next = False
                 fmt.keep_together = False
                 fmt.left_indent = Pt(line["x"])
-                fmt.line_spacing = Pt(measure * 1.2)
-                # Exact line height fixes the baseline relative to the paragraph top.
-                y = line["baseline"] - measure * 0.97
-                origin = (
-                    previous["baseline"] + previous["size"] * 0.23 if previous else 0
-                )
-                fmt.space_before = Pt(max(0, y - origin))
+                paragraph_spacing = round(spacing * 20) / 20
+                fmt.line_spacing = Pt(paragraph_spacing)
+                fmt.space_before = Pt(max(0, advance - paragraph_spacing))
+                emitted_bottom += paragraph_spacing + fmt.space_before.pt
             for text, (family, size, bold, italic, color) in line["runs"]:
                 run = para.add_run(text)
                 run.font.name = family
                 if family == "SimSun":
                     run._element.rPr.rFonts.set(qn("w:eastAsia"), family)
+                if line.get("tracking"):
+                    tracking = OxmlElement("w:spacing")
+                    tracking.set(qn("w:val"), str(line["tracking"]))
+                    run._element.rPr.append(tracking)
                 run.font.size = Pt(size)
                 run.bold = bold
                 run.italic = italic

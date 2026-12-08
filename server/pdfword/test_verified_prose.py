@@ -54,6 +54,29 @@ class VerifiedProseTests(unittest.TestCase):
             with ZipFile(dest) as archive:
                 self.assertFalse(any("thumbnail" in n for n in archive.namelist()))
 
+    def test_printed_tracking_spaces_and_tight_baseline_advance(self):
+        with self.document() as (canvas, pdf, dest):
+            lines = canvas.beginText(28, 220)
+            lines.setFont("Helvetica", 12)
+            lines.setLeading(13)
+            lines.setCharSpace(-0.2)
+            lines.textLine("Packing reference  000129")
+            lines.textLine("Item reference  000247")
+            canvas.drawText(lines)
+            canvas.save()
+            convert(pdf, dest)
+            paragraphs = Document(dest).paragraphs
+            self.assertEqual(
+                [p.text for p in paragraphs],
+                ["Packing reference  000129", "Item reference  000247"],
+            )
+            self.assertEqual(paragraphs[1].paragraph_format.line_spacing.pt, 13)
+            for paragraph in paragraphs:
+                self.assertEqual(
+                    paragraph._p.xpath(".//w:spacing[@w:val]")[0].get(qn("w:val")),
+                    "-4",
+                )
+
     def test_separate_columns_require_review_and_leave_no_output(self):
         with self.document() as (canvas, pdf, dest):
             canvas.drawString(30, 250, "Left side")
