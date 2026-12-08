@@ -1,6 +1,7 @@
 // Inspect the Git index, never local private PDFs or credential stores.
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { hasOpenAIKey } from "./openai-key-check.mjs";
 
 const git = (...args) =>
   execFileSync("git", args, { maxBuffer: 256 * 1024 * 1024 });
@@ -61,11 +62,17 @@ const secrets = [
   /\baws_secret_access_key\s*[:=]\s*["']?[A-Za-z0-9/+]{30,}/i,
 ];
 for (const file of files) {
+  const content = contentFor(file);
+  if (hasOpenAIKey(file) || hasOpenAIKey(content.toString("latin1"))) {
+    failures.push(
+      "Possible OpenAI credential in the staged index (details withheld).",
+    );
+    continue;
+  }
   if (blockedPath.test(file)) {
     failures.push(`${file}: local-only path`);
     continue;
   }
-  const content = contentFor(file);
   if (content.length >= 90 * 1024 * 1024)
     failures.push(`${file}: exceeds repository size limit`);
   if (binary.test(file) || content.includes(0)) {

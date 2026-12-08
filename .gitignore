@@ -109,6 +109,8 @@ private-samples/
 !/scripts/run-local-tool.ps1
 !/scripts/windows-realpath-compat.cjs
 !/scripts/check-repository.mjs
+!/scripts/check-browser-credentials.mjs
+!/scripts/openai-key-check.mjs
 !/scripts/test-repository-guard.mjs
 !/scripts/prepare-release.mjs
 !/scripts/word-release-manifest.mjs
