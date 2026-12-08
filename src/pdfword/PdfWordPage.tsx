@@ -622,7 +622,7 @@ export function PdfWordPage() {
               {isPartial(job?.warnings) ? (
                 <p>
                   {incompletePages ||
-                    "Overlapping text is missing. This file contains only the recoverable excerpt."}
+                    "Some printed text could not be verified. Check the marked excerpt against the original PDF."}
                 </p>
               ) : job?.warnings?.some((message) =>
                   message.includes(

@@ -147,9 +147,9 @@ def native_sections(page, native, source_page):
         unknown_font = True
     page = page.dedupe_chars(tolerance=0.05)
     chars = page.chars
-    if not 1 <= len(chars) <= 25000 or any(
-        not c["upright"] or not c["text"].isprintable() for c in chars
-    ):
+    if any(not c["upright"] for c in chars):
+        raise Rejected("Rotated characters could not be independently verified on this page.")
+    if not 1 <= len(chars) <= 25000 or any(not c["text"].isprintable() for c in chars):
         raise Rejected("The page contains unsupported native text.")
     with closing(native.get_textpage()) as tp:
         literal = tp.get_text_bounded()
@@ -477,7 +477,7 @@ def write_page(doc, index, blocks, im, size, *, start_page=True):
         )
         mark(title, index)
         doc.add_paragraph(
-            f"Only {count} editable words could be recovered. Overlapping print is missing or cannot be separated. Check the original PDF before using this excerpt."
+            f"Only {count} editable words could be recovered. Other printed text could not be independently matched to the page. Check the original PDF before using this excerpt."
         )
         for value in values:
             doc.add_paragraph(value)
@@ -818,15 +818,16 @@ def review_document(source, destination, cancel, *, cloud=False):
     elif partial_pages or omitted_pages:
         warnings = [
             label
-            + " Incomplete transcription. Some overlapping print is missing. Compare the excerpt with your original PDF."
+            + " Incomplete transcription. Some printed text could not be independently verified. Compare the excerpt with your original PDF."
         ]
         if omitted_pages:
             warnings = [label + " Incomplete transcription. Source pages marked as missing contain no editable transcription. Check the original PDF."]
         if len(reader.pages) > 1:
             numbers = ", ".join(str(n) for n in sorted(partial_pages + omitted_pages))
-            warnings.append(
-                f"Incomplete source pages: {numbers}. See the marked excerpts in the document."
-            )
+            message = f"Incomplete source pages: {numbers}."
+            if omitted_pages:
+                message += " No transcription on pages " + ", ".join(map(str, omitted_pages)) + "."
+            warnings.append(message + " See the marked pages in the document.")
     elif placed:
         warnings.append(
             "Some pages use measured source positions; other pages include printed references."
