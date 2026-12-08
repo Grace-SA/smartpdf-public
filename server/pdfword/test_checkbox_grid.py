@@ -48,3 +48,17 @@ class CheckboxGridTests(unittest.TestCase):
         self.assertTrue(printed_option_matrix(self.image))
         self.assertFalse(printed_option_matrix(self.image.crop((0, 0, 100, 160))))
         self.assertFalse(printed_option_matrix(self.image.crop((0, 0, 330, 28))))
+
+    def test_column_blocks_and_individual_labels_agree_at_printed_positions(self):
+        grouped = [dict(kind="prose", text="☐ Elm\n☐ Ash\n☐ Oak", box=(14,13,81,57)),
+                   dict(kind="prose", text="☐ Pine\n☐ Yew\n☐ Fir", box=(131,13,198,57))]
+        for first, second in ((self.blocks, grouped), (grouped, self.blocks)):
+            result = checkbox_grids(first, second, self.image, self.size)
+            self.assertEqual(result[0]["rows"], [
+                ["☐ Elm", "☐ Pine"], ["☐ Ash", "☐ Yew"], ["☐ Oak", "☐ Fir"]])
+
+    def test_an_unread_third_column_cannot_make_a_smaller_table(self):
+        draw = ImageDraw.Draw(self.image)
+        for y in (14, 30, 46):
+            draw.rectangle((235, y, 244, y+9), outline="black")
+        self.assertEqual(self.grid(), self.blocks)

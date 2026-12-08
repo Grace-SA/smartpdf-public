@@ -56,18 +56,69 @@ def rectangular_runs(rows, positions):
         yield run
 
 
+def locate_square(box, marks):
+    """Associate a label only with a unique outline on its printed line."""
+    left, top, right, bottom = box
+    center = (top + bottom) / 2
+    candidates = [
+        mark for mark in marks
+        if abs(center - (mark[1] + mark[2] / 2)) <= 0.7 * mark[2]
+        and -0.7 * mark[2] <= left - mark[0] <= 2.2 * mark[2]
+        and right > mark[0] + mark[2]
+    ]
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def individual_options(blocks, marks):
+    """Resolve a reader's single row or column of labels using the printed marks."""
+    expanded = []
+    for b in blocks:
+        text = b.get("text", "")
+        if b["kind"] != "prose" or not text.startswith("☐ ") or text.count("☐") < 2:
+            expanded.append(b)
+            continue
+        labels = ["☐ " + part.strip() for part in text.split("☐")[1:]]
+        left, top, right, bottom = b["box"]
+        inside = [(x,y,h) for x,y,h in marks
+                  if left - 2.2*h <= x <= right - h and top - 0.7*h < y+h/2 < bottom + 0.3*h]
+        vertical = sorted((m for m in inside if -0.7*m[2] <= left-m[0] <= 2.2*m[2]),
+                          key=lambda m: m[1])
+        horizontal = sorted((m for m in inside if abs((top+bottom)/2-m[1]-m[2]/2) <= 0.7*m[2]),
+                            key=lambda m: m[0])
+        axis = [line for line in (vertical,horizontal) if len(line)==len(labels)]
+        if len(axis) != 1 or any(label == "☐ " for label in labels):
+            expanded.append(b)
+            continue
+        line = axis[0]
+        for i, (label, (x,y,h)) in enumerate(zip(labels,line)):
+            end = min(right,line[i+1][0]) if line is horizontal and i+1<len(line) else right
+            expanded.append(dict(b, text=label, box=(x,y,end,y+h), review=True, option_source=b))
+    return expanded
+
+
 def checkbox_grids(blocks, other, image, size):
-    """Replace only a complete rectangular run with one editable Word table."""
+    """Match both readers to the same physical outline before grouping labels."""
+    def option(block):
+        return block["kind"] == "prose" and block["text"].startswith("☐ ")
+
+    if sum(b["text"].count("☐") for b in blocks if option(b)) < 4:
+        return blocks
+    sx, sy = image.width / size[0], image.height / size[1]
+    marks = [(x / sx, y / sy, h / sy) for x, y, h in printed_squares(image)]
+    # Keep the original reading until a complete group is corroborated.
+    original = blocks
+    blocks = individual_options(blocks, marks)
+    other = individual_options(other, marks)
+    corroborated = {}
+    for b in other:
+        if option(b):
+            mark = locate_square(b["box"], marks)
+            if mark:
+                corroborated.setdefault(mark, []).append(b["text"])
     options = {}
     for i, b in enumerate(blocks):
-        if b["kind"] != "prose" or not b["text"].startswith("☐ "):
-            continue
-        box = b["box"]
-        tolerance = (box[3] - box[1]) * 0.35
-        matches = [a for a in other if a["kind"] == "prose" and a["text"] == b["text"]
-                   and all(abs(a["box"][j] - box[j]) <= tolerance for j in (0,1,3))]
-        if len(matches) == 1:
-            mark = square_position(image, box, size)
+        if option(b):
+            mark = locate_square(b["box"], marks)
             if mark:
                 options[i] = mark
     replacements = {}
@@ -84,7 +135,26 @@ def checkbox_grids(blocks, other, image, size):
             row.sort(key=lambda i: options[i][0])
         for run in rectangular_runs(rows, options):
             ids = [i for row in run for i in row]
-            if max(ids) - min(ids) + 1 != len(ids):
+            if (max(ids) - min(ids) + 1 != len(ids)
+                    or any(corroborated.get(options[i]) != [blocks[i]["text"]] for i in ids)):
+                continue
+            start, stop = min(ids), max(ids) + 1
+            def splits_reading(i):
+                return (0 < i < len(blocks) and blocks[i].get("option_source") is not None
+                        and blocks[i].get("option_source") is blocks[i-1].get("option_source"))
+            if splits_reading(start) or splits_reading(stop):
+                continue
+            # A missing reader box must not turn a three-column form into a
+            # plausible two-column table with the remaining options detached.
+            lefts = [options[i][0] for i in run[0]]
+            row_heads = [options[row[0]] for row in run]
+            first = row_heads[0]
+            extra = [x for x, y, h in marks
+                     if abs(y-first[1]) < 0.4*h and abs(h-first[2]) < 0.3*h
+                     and not any(abs(x-left) < 0.4*h for left in lefts)]
+            if any(all(any(abs(mx-x) < 0.4*h and abs(my-y) < 0.4*h
+                           and abs(mh-h) < 0.3*h for mx,my,mh in marks)
+                       for _,y,h in row_heads) for x in extra):
                 continue
             # A label extending into the neighboring control has ambiguous ownership.
             if any(blocks[i]["box"][2] > blocks[j]["box"][0]
@@ -99,17 +169,24 @@ def checkbox_grids(blocks, other, image, size):
                 text="", review=True, checkbox_grid=True,
             )
             replacements[min(ids)] = (len(ids), grid)
+    if not replacements:
+        return original
     out = []
     i = 0
     while i < len(blocks):
         count, block = replacements.get(i, (1, blocks[i]))
+        source = block.get("option_source")
+        if source is not None:
+            block = source
+            while i+count < len(blocks) and blocks[i+count].get("option_source") is source:
+                count += 1
         out.append(block)
         i += count
     return out
 
 
-def printed_option_matrix(image):
-    """Route an image-only form by repeated empty square outlines on two axes."""
+def printed_squares(image):
+    """Measure candidate empty controls directly from the page raster."""
     ink = np.asarray(image.convert("L")) < 160
     starts = ink.copy()
     starts[:, 1:] &= ~ink[:, :-1]
@@ -117,9 +194,8 @@ def printed_option_matrix(image):
     # The top edge must extend for at least six pixels.
     yy, xx = np.nonzero(starts[:, :-5] & ink[:, 5:])
     if len(xx) > 25000:
-        return False
-    rows = []
-    marks = 0
+        return []
+    found = []
     for y, x in zip(yy, xx):
         segment = ink[y, x:x+52]
         gap = np.flatnonzero(~segment)
@@ -133,15 +209,23 @@ def printed_option_matrix(image):
         mark = square_position(image, (x,y,x+edge+3,y+edge), image.size)
         if not mark:
             continue
+        if not any(abs(mark[0]-x) + abs(mark[1]-y) < 0.4*h for x,y,h in found):
+            found.append(mark)
+            if len(found) > 256:
+                return []
+    return found
+
+
+def printed_option_matrix(image):
+    """Route an image-only form by repeated empty square outlines on two axes."""
+    rows = []
+    for mark in printed_squares(image):
         left, top, height = mark
         if not rows or abs(top - rows[-1][0][1]) > 0.4*height:
             rows.append([])
         row = rows[-1]
         if not any(abs(left-prev[0]) <= height for prev in row):
             row.append(mark)
-            marks += 1
-            if marks > 256:
-                return False
         if len(row) < 2:
             continue
         for earlier in reversed(rows[:-1]):
