@@ -459,10 +459,10 @@ def group_lines(words):
     return groups
 
 
-def write_page(doc, index, blocks, im, size):
+def write_page(doc, index, blocks, im, size, *, start_page=True):
     if not any(b["kind"] != "figure" for b in blocks):
         raise Rejected("No editable content could be recovered.")
-    if index:
+    if index and start_page:
         doc.add_page_break()
     if any(b.get("partial_overprint") for b in blocks):
         values = [
@@ -602,9 +602,9 @@ def review_document(source, destination, cancel, *, cloud=False):
             ):
                 raise Rejected("An interactive annotation needs separate review.")
 
-    doc = new_review_document()
-    placed = False
-    partial = False
+    doc = None
+    placed = 0
+    partial_pages = []
     num_tables = 0
     expected_images = 0
     with ExitStack() as stack:
@@ -693,7 +693,7 @@ def review_document(source, destination, cancel, *, cloud=False):
                         raise Rejected(str(exc)) from exc
                 else:
                     if (
-                        not (pg.lines or pg.rects)
+                        (len(reader.pages) == 1 and not (pg.lines or pg.rects))
                         or pg.images
                         or not pg.chars
                         or page_image(native, annotations=False).tobytes()
@@ -714,37 +714,48 @@ def review_document(source, destination, cancel, *, cloud=False):
                         pass
                 if cancel and cancel.exists():
                     raise Rejected("Conversion cancelled.")
-                partial = partial or any(b.get("partial_overprint") for b in blocks)
+                page_partial = any(b.get("partial_overprint") for b in blocks)
+                if page_partial:
+                    partial_pages.append(index + 1)
                 result = None
-                if len(reader.pages) == 1 and not partial and (cloud or trusted):
-                    from printed_layout import placed_page
+                if not page_partial and (cloud or trusted):
+                    from printed_layout import native_paragraph_regions, placed_page
 
                     candidate = new_review_document()
                     try:
                         result = placed_page(
                             candidate,
-                            blocks,
+                            native_paragraph_regions(blocks) if not cloud else blocks,
                             pg,
                             native,
                             image,
-                            index,
+                            0,
                             trusted,
                             signature_boxes,
                         )
                     except (ValueError, ArithmeticError):
                         result = None
-                    if result is not None:
-                        doc = candidate
                 if result is None:
+                    candidate = new_review_document()
                     num_tables += write_page(
-                        doc, index, blocks, image, (pg.width, pg.height)
+                        candidate,
+                        index,
+                        blocks,
+                        image,
+                        (pg.width, pg.height),
+                        start_page=False,
                     )
-                    expected_images += int(
-                        not any(b.get("partial_overprint") for b in blocks)
-                    )
+                    expected_images += int(not page_partial)
                 else:
-                    placed = True
-                    num_tables, expected_images = result
+                    placed += 1
+                    num_tables += result[0]
+                    expected_images += result[1]
+                if doc is None:
+                    doc = candidate
+                else:
+                    from review_sections import append_review_page
+
+                    append_review_page(doc, candidate, index)
                 if (
                     sum(len(part.blob) for part in doc.part.package.image_parts)
                     > 28 * 1024**2
@@ -770,16 +781,25 @@ def review_document(source, destination, cancel, *, cloud=False):
         label
         + " Editable reading-order draft with printed page references. Compare highlighted text, tables and outlined regions against the original."
     ]
-    if placed:
+    if placed == len(reader.pages):
         warnings = [
             label
             + " Editable content follows measured source positions. Compare the column order, footnotes and marked regions with the original PDF."
         ]
-    elif partial:
+    elif partial_pages:
         warnings = [
             label
             + " Incomplete transcription. Some overlapping print is missing. Compare the excerpt with your original PDF."
         ]
+        if len(reader.pages) > 1:
+            numbers = ", ".join(str(n) for n in partial_pages)
+            warnings.append(
+                f"Incomplete source pages: {numbers}. See the marked excerpts in the document."
+            )
+    elif placed:
+        warnings.append(
+            "Some pages use measured source positions; other pages include printed references."
+        )
     if has_widget:
         warnings.append(
             "Compare the signature appearance against the original PDF. A Word draft cannot verify a PDF signature."

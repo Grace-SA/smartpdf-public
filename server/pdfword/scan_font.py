@@ -132,32 +132,35 @@ def make_lines(mask, boxes, readings):
         size = max(nearby)[2] if nearby else round(estimate * 2) / 2
         if not 6 <= size <= 70:
             raise Rejected("The printed type size could not be established.")
-        if len(text) < 8:
-            family, weight = style.split("-")
-            face = reference_font(root, family, weight, 32)
-            l, t, r, b = face.getbbox(text, anchor="ls")
-            ink_estimate = 128 * (box[3] - box[1]) / max(1, b - t)
-            sizes = {size}
-            for guess in (estimate, ink_estimate):
-                sizes.update(
-                    n / 2
-                    for n in range(
-                        max(12, round(guess * 2) - 3),
-                        min(140, round(guess * 2) + 3) + 1,
-                    )
+        if len(text) >= 8:
+            try:
+                _, line = fitted_line(mask, box, text, style, size, root)
+                lines.append(line)
+                continue
+            except Rejected:
+                pass
+        # Width can underestimate the type size on a line ending in narrow
+        # digits. Test both measured dimensions against the original ink.
+        family, weight = style.split("-")
+        face = reference_font(root, family, weight, 32)
+        l, t, r, b = face.getbbox(text, anchor="ls")
+        ink_estimate = 128 * (box[3] - box[1]) / max(1, b - t)
+        sizes = {size}
+        for guess in (estimate, ink_estimate):
+            sizes.update(
+                n / 2
+                for n in range(
+                    max(12, round(guess * 2) - 3), min(140, round(guess * 2) + 3) + 1
                 )
-            fits = []
-            for candidate in sorted(sizes):
-                try:
-                    fits.append(fitted_line(mask, box, text, style, candidate, root))
-                except Rejected:
-                    continue
-            if not fits:
-                raise Rejected(
-                    "The printed cell size and shape could not be corroborated."
-                )
-            _, line = max(fits, key=lambda item: item[0])
-        else:
-            _, line = fitted_line(mask, box, text, style, size, root)
+            )
+        fits = []
+        for candidate in sorted(sizes):
+            try:
+                fits.append(fitted_line(mask, box, text, style, candidate, root))
+            except Rejected:
+                continue
+        if not fits:
+            raise Rejected("The printed size and shape could not be corroborated.")
+        _, line = max(fits, key=lambda item: item[0])
         lines.append(line)
     return lines

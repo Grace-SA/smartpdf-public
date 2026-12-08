@@ -82,6 +82,9 @@ export function PdfWordPage() {
   const [checking, setChecking] = useState(false);
   const [job, setJob] = useState<Job>();
   const notes = reviewNotes(job?.warnings);
+  const incompletePages = job?.warnings?.find((item) =>
+    item.startsWith("Incomplete source pages:"),
+  );
   const [busy, setBusy] = useState(false);
   const [cleanup, setCleanup] = useState(false);
   const [error, setError] = useState("");
@@ -596,7 +599,9 @@ export function PdfWordPage() {
             <div className="word-result">
               <h2 tabIndex={-1} ref={complete}>
                 {isPartial(job?.warnings)
-                  ? "Partial transcription only"
+                  ? incompletePages
+                    ? "Document contains a partial transcription"
+                    : "Partial transcription only"
                   : isReviewCopy(job?.warnings)
                     ? "Word document ready for review"
                     : "Conversion complete"}
@@ -616,8 +621,8 @@ export function PdfWordPage() {
               </div>
               {isPartial(job?.warnings) ? (
                 <p>
-                  Overlapping text is missing. This file contains only the
-                  recoverable excerpt.
+                  {incompletePages ||
+                    "Overlapping text is missing. This file contains only the recoverable excerpt."}
                 </p>
               ) : job?.warnings?.some((message) =>
                   message.includes(

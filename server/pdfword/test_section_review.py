@@ -59,7 +59,9 @@ class SectionReviewTests(TestCase):
                 size,
             )
 
-    def test_local_pages_keep_actual_characters_and_reference_without_provider(self):
+    def test_local_pages_keep_actual_characters_and_printed_rules_without_provider(
+        self,
+    ):
         with TemporaryDirectory() as td:
             src, out = Path(td) / "in.pdf", Path(td) / "out.docx"
             canvas = Canvas(str(src), pagesize=(300, 320))
@@ -75,7 +77,12 @@ class SectionReviewTests(TestCase):
                 result = review_document(src, out, None)
             self.assertEqual((result["images"], result["pages"]), (2, 2))
             doc = Document(out)
-            self.assertEqual(len(doc.inline_shapes), 2)
+            self.assertEqual(len(doc.inline_shapes), 0)
+            self.assertEqual(len(doc.element.xpath(".//wp:anchor")), 2)
+            self.assertEqual(len(doc.sections), 2)
+            self.assertNotIn(
+                "Printed reference", " ".join(p.text for p in doc.paragraphs)
+            )
             lines = [p.text for p in doc.paragraphs]
             self.assertIn("Ticket 001407", lines)
             self.assertIn("Decimal 3.20", lines)

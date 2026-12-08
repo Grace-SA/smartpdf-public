@@ -9,6 +9,7 @@ from PIL import Image, ImageDraw
 
 from model import Rejected
 from scan_reader import printed_mask, read_regions, regions
+from scan_font import make_lines
 
 
 class ScanReaderTests(unittest.TestCase):
@@ -50,6 +51,30 @@ class ScanReaderTests(unittest.TestCase):
                 self.assertEqual(
                     read_regions(image, box, None), [("00017", "mono-regular")]
                 )
+
+    def test_long_line_must_pass_ink_check_at_measured_size(self):
+        mask = np.zeros((30, 220), dtype=bool)
+        reading = ("Reference 001491", "sans-regular")
+        box = (0, 0, 208, 26)
+
+        def fit(_mask, _box, text, style, size, root):
+            if size == 14:
+                return (1, {"text": text, "size": size})
+            raise Rejected("Uncorroborated glyphs")
+
+        with patch("scan_font.reference_font") as font:
+            font.return_value.getlength.return_value = 2048
+            font.return_value.getbbox.return_value = (0, 0, 2048, 240)
+            with patch("scan_font.fitted_line", side_effect=fit):
+                self.assertEqual(
+                    make_lines(mask, [box], [reading]),
+                    [{"text": reading[0], "size": 14}],
+                )
+            with (
+                patch("scan_font.fitted_line", side_effect=Rejected("No size matches")),
+                self.assertRaises(Rejected),
+            ):
+                make_lines(mask, [box], [reading])
 
     def test_cancellation_precedes_any_provider_call(self):
         with TemporaryDirectory() as folder:

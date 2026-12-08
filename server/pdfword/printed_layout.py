@@ -39,6 +39,8 @@ def readable_style(g):
         return font_style(g)
     except ValueError:
         name = g["fontname"].split("+")[-1].lower()
+        if g["text"] in {"■", "□", "▪", "•"} and "dingbat" in name:
+            return ("Arial", round(g["size"] * 2) / 2, False, False, (0, 0, 0))
         if name.startswith(("melior", "symbol")):
             return (
                 "Times New Roman",
@@ -148,6 +150,46 @@ def physical_lines(chars):
 
 def text_of(rows):
     return " ".join("".join(v[0] for v in line["runs"]) for line in rows)
+
+
+def native_paragraph_regions(blocks):
+    """Group neighboring native lines where their printed margin and leading agree."""
+    grouped = []
+    previous = None
+    for block in blocks:
+        left, top, right, bottom = block["box"]
+        joins = False
+        if previous and previous["kind"] == block["kind"] == "prose":
+            pl, pt, pr, pb = previous["box"]
+            height = bottom - top
+            # A raised mark can be returned as a line before its heading.
+            raised = (
+                grouped[-1]["text"] == previous["text"]
+                and previous["text"].isdigit()
+                and len(previous["text"]) <= 3
+                and 0 < top - pt < height * 0.6
+                and pb < bottom
+                and abs(right - pl) <= height * 0.35
+            )
+            adjacent = (
+                abs(left - pl) < 0.9
+                and 0 <= top - pb <= height * 0.5
+                and 0.65 <= (pb - pt) / max(1, height) <= 1.5
+            )
+            joins = raised or adjacent
+        if joins:
+            group = grouped[-1]
+            l, t, r, b = group["box"]
+            group["box"] = (min(l, left), min(t, top), max(r, right), max(b, bottom))
+            group["text"] = (
+                block["text"] + group["text"]
+                if raised
+                else group["text"] + " " + block["text"]
+            )
+        else:
+            grouped.append(dict(block))
+        previous = block
+    return grouped
 
 
 def visible_regions(page, blocks, image, trusted):
@@ -549,6 +591,17 @@ def grid_geometry(block, page):
     ]
     xs = sorted({round(e["x0"], 1) for e in vertical})
     ys = sorted({round(y, 1) for e in vertical for y in (e["top"], e["bottom"])})
+    # A decorative bottom border can extend every vertical rule beyond
+    # the last data row. Remove only edge bands with no source characters.
+    while len(ys) > len(rows) + 1:
+        if any(
+            l <= (c["x0"] + c["x1"]) / 2 <= r
+            and ys[-2] <= (c["top"] + c["bottom"]) / 2 <= ys[-1]
+            and c["text"].strip()
+            for c in page.chars
+        ):
+            break
+        ys.pop()
     if len(xs) != n - 1 or len(ys) != len(rows) + 1:
         return None
     horizontal = [
