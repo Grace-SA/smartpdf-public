@@ -581,6 +581,9 @@ def _write_workbook(tables, output, layout):
                 c.comment = Comment(e["review"], "SmartPDF")
             c.data_type = "s"
             c.number_format = "@"
+            if "excelNumber" in e:
+                c.value = e["excelNumber"]
+                c.number_format = e["excelFormat"]
             c.font = Font(
                 name=(
                     "Noto Sans CJK SC"
@@ -723,17 +726,22 @@ def convert(source, output, options):
         raise ConversionError("The PDF page structure is damaged.")
     if not 0 < count <= 200:
         raise ConversionError("Choose a PDF with 1–200 pages.")
-    if not isinstance(options, dict) or set(options) - {"pages", "layout", "ocr", "cloudRecognition"}:
+    if not isinstance(options, dict) or set(options) - {"pages", "layout", "ocr", "cloudRecognition", "numbers"}:
         raise ConversionError("Invalid conversion options.")
     layout = options.get("layout", "tables")
     ocr = options.get("ocr", True)
     if layout not in ("tables", "single") or not isinstance(ocr, bool):
         raise ConversionError("Invalid conversion options.")
     selected = pages_for(options.get("pages", "all"), count)
+    numbers = options.get("numbers", False)
+    if not isinstance(numbers, bool):
+        raise ConversionError("Invalid Excel number option.")
     consent = options.get("cloudRecognition", False)
     if not isinstance(consent, bool):
         raise ConversionError("Invalid cloud recognition option.")
     profile = os.environ.get("PDF_EXCEL_RELEASE_PROFILE")
+    if numbers and profile != "extended":
+        raise ConversionError("Excel number conversion is unavailable.")
     if consent and (profile != "extended" or not os.environ.get("PDF_EXCEL_AI_SOCKET")):
         raise ConversionError("Cloud recognition is unavailable.")
     if profile in ("ordinary", "extended"):
@@ -746,11 +754,14 @@ def convert(source, output, options):
                 raise ReviewRequired(str(error)) from error
             from extended_tables import review_workbook
             try:
-                return review_workbook(source, output, selected, reader, layout, consent)
+                return review_workbook(source, output, selected, reader, layout, consent, numbers)
             except MalformedPDFException as error:
                 raise ReviewRequired("The PDF page structure could not be read. Try a freshly exported copy.") from error
         except MalformedPDFException as error:
             raise ReviewRequired("The PDF page structure could not be read. Try a freshly exported copy.") from error
+        if numbers:
+            from quantity_cells import mark_quantities
+            mark_quantities(tables)
         preview = write_workbook(tables, output, layout)
         return dict(
             pages=len(selected),
@@ -758,7 +769,7 @@ def convert(source, output, options):
             forms=0,
             sheets=1 if layout == "single" else len(tables),
             preview=preview,
-            warnings=["Cell values, including numbers and IDs, are preserved as text."],
+            warnings=["Clear quantities in labelled columns use Excel numbers. Check the cell type before calculating." if numbers else "Cell values, including numbers and IDs, are preserved as text."],
             ocrPages=[],
             missingPages=[],
         )

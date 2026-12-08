@@ -270,6 +270,12 @@ if models:
           return json(res, 400, {
             error: "Cloud recognition is unavailable for ordinary conversion.",
           });
+        const numbers = url.searchParams.get("numbers");
+        if (
+          numbers !== null &&
+          (numbers !== "1" || metadata.releaseProfile !== "extended")
+        )
+          return json(res, 400, { error: "Invalid Excel number option." });
         const consent = url.searchParams.get("cloud");
         if (consent !== null && (consent !== "1" || !metadata.cloudRecognition))
           return json(res, 400, {
@@ -320,6 +326,7 @@ if models:
             pages,
             layout,
             ocr,
+            ...(numbers === "1" ? { numbers: true } : {}),
             ...(consent === "1" ? { cloudRecognition: true } : {}),
           },
           controller: new AbortController(),

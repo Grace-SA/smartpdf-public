@@ -283,7 +283,7 @@ Resources:
           Headers: [Origin, Content-Type, Sec-Fetch-Site]
         QueryStringsConfig:
           QueryStringBehavior: whitelist
-          QueryStrings: [ocr, pages, layout, cloud]
+          QueryStrings: [ocr, pages, layout, cloud, numbers]
 
   WordAcmeRequestPolicy:
     Type: AWS::CloudFront::OriginRequestPolicy

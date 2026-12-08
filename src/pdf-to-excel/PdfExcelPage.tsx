@@ -65,6 +65,7 @@ export function PdfExcelPage() {
   const [file, setFile] = useState<File>();
   const [pages, setPages] = useState("");
   const [layout, setLayout] = useState("tables");
+  const [numbers, setNumbers] = useState(false);
   const [cloud, setCloud] = useState(false);
   const [ocr, setOcr] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -163,6 +164,7 @@ export function PdfExcelPage() {
     setSheet(0);
     setPages("");
     setCloud(false);
+    setNumbers(false);
     const next = files[0];
     const problem =
       files.length !== 1
@@ -195,6 +197,7 @@ export function PdfExcelPage() {
         layout,
         ocr: String(ocr),
       });
+      if (numbers && extended) params.set("numbers", "1");
       if (cloud && service.cloudRecognition) params.set("cloud", "1");
       const created = await request<Job>("/jobs?" + params, {
         method: "POST",
@@ -269,6 +272,7 @@ export function PdfExcelPage() {
     setError("");
     setPages("");
     setCloud(false);
+    setNumbers(false);
   }
   function navigate(target: string) {
     if (file || busy || url) setDestination(target);
@@ -504,6 +508,17 @@ export function PdfExcelPage() {
                         ? "Keep each table or form page separate for easier review."
                         : "Stack tables and form pages in source order; this does not join matching columns across pages."}
                   </small>
+                  {extended && (
+                    <label className="px-check">
+                      <input
+                        type="checkbox"
+                        checked={numbers}
+                        onChange={(e) => setNumbers(e.target.checked)}
+                      />
+                      Use Excel numbers for clear quantities and amounts. Keep
+                      IDs and ambiguous dates as text.
+                    </label>
+                  )}
                   {extended && service?.cloudRecognition && (
                     <label className="px-check">
                       <input
