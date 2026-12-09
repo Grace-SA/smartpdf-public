@@ -1,6 +1,12 @@
 import { test, expect } from "@playwright/test";
 import { openTools } from "./navigation";
-import { publicTools, toolPaths, toolCatalog, toolGroups } from "../src/routes";
+import {
+  catalogTools,
+  publicTools,
+  toolPaths,
+  toolCatalog,
+  toolGroups,
+} from "../src/routes";
 
 test("open tools support forward and reverse Tab without trapping focus", async ({
   page,
@@ -47,7 +53,7 @@ for (const width of [320, 390, 844, 1099, 1100, 1440, 1920]) {
     const headerBefore = await header.boundingBox();
     await openTools(page);
     await expect(page.locator(".tool-nav a:visible")).toHaveCount(
-      publicTools.length,
+      catalogTools.length,
     );
     await expect(page.locator(".tool-menu-group")).toHaveCount(
       toolGroups.length,
@@ -106,8 +112,8 @@ test("every upload page shows every other tool; all discovery surfaces share the
   page,
 }) => {
   await page.goto("/");
-  const expected = publicTools.map((id) => toolPaths[id]).sort();
-  await expect(page.locator(".tool-cards a")).toHaveCount(publicTools.length);
+  const expected = catalogTools.map((id) => toolPaths[id]).sort();
+  await expect(page.locator(".tool-cards a")).toHaveCount(catalogTools.length);
   expect(
     (
       await page
@@ -133,7 +139,7 @@ test("every upload page shows every other tool; all discovery surfaces share the
   for (const id of publicTools) {
     await page.goto(toolPaths[id]);
     await expect(page.locator(".more-tools-grid > a")).toHaveCount(
-      publicTools.length - 1,
+      catalogTools.length - 1,
     );
     const actual = await page
       .locator(".more-tools-grid > a")
@@ -144,7 +150,7 @@ test("every upload page shows every other tool; all discovery surfaces share the
     await expect(
       page.locator(`.more-tools a[href="${toolPaths[id]}"]`),
     ).toHaveCount(0);
-    for (const other of publicTools.filter((other) => other !== id))
+    for (const other of catalogTools.filter((other) => other !== id))
       await expect(
         page.locator(`.more-tools a[href="${toolPaths[other]}"] h3`),
       ).toHaveText(toolCatalog[other].title);
@@ -185,3 +191,38 @@ test("desktop shortcuts work and the grouped menu supports outside dismissal and
   await (await chooser).setFiles([]);
   await expect(page.locator(".tool-nav")).toBeHidden();
 });
+
+for (const width of [390, 1440]) {
+  test(`PowerPoint is reachable from both discovery links at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    // This path is served by the separate converter origin in production.
+    await page.route("**/pdf-to-powerpoint/", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: "<h1>PDF to PowerPoint</h1>",
+      }),
+    );
+    for (const surface of [".tool-cards", ".tool-nav"]) {
+      await page.goto("/");
+      if (surface === ".tool-nav") await openTools(page);
+      const links = page.locator(surface + " a");
+      const paths = await links.evaluateAll((nodes) =>
+        nodes.map((node) => node.getAttribute("href")),
+      );
+      const word = paths.indexOf("/pdf-to-word/");
+      expect(word).toBeGreaterThanOrEqual(0);
+      expect(paths.slice(word, word + 3)).toEqual([
+        "/pdf-to-word/",
+        "/pdf-to-excel/",
+        "/pdf-to-powerpoint/",
+      ]);
+      await page.locator(surface + ' a[href="/pdf-to-powerpoint/"]').click();
+      await expect(page).toHaveURL(/\/pdf-to-powerpoint\/$/);
+      await expect(
+        page.getByRole("heading", { name: "PDF to PowerPoint" }),
+      ).toBeVisible();
+    }
+  });
+}
