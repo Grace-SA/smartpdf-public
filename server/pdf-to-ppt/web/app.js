@@ -30,7 +30,7 @@ async function api(path, options={}) {
 async function poll(epoch) {
   if (epoch!==generation || !job) return;
   try {
-    const data=await (await api(`/api/jobs/${job.id}`)).json();
+    const data=await (await api(`api/jobs/${job.id}`)).json();
     if (epoch!==generation) return;
     $('progress').removeAttribute('value');
     const states={queued:'Waiting to convert…',processing:'Converting your PDF…',validating:'Checking the PowerPoint file…'};
@@ -72,12 +72,12 @@ $('drop').addEventListener('drop',e=>{if(e.dataTransfer.files.length!==1){$('sta
 $('convert').addEventListener('click',async()=>{
   if (!selected || busy) return;
   // Retain a known job until deletion succeeds, so its files remain user-deletable.
-  if(job){try{await api(`/api/jobs/${job.id}`,{method:'DELETE'});}catch(e){$('status').textContent=e.message;return;}}
+  if(job){try{await api(`api/jobs/${job.id}`,{method:'DELETE'});}catch(e){$('status').textContent=e.message;return;}}
   const consent=mode()==='editable' && !!capabilities.cloud_provider && $('cloud').checked;
   const epoch=++generation; job=null; busy=true; refresh(); $('result').hidden=true;$('cancel').hidden=false;$('progress-area').hidden=false;
   $('status').textContent='Uploading your PDF…';$('progress').value=0;
   uploading=new XMLHttpRequest();
-  uploading.open('POST',`/api/jobs?mode=${mode()}&language=${encodeURIComponent($('language').value)}${consent?'&cloud=true':''}`);
+  uploading.open('POST',`api/jobs?mode=${mode()}&language=${encodeURIComponent($('language').value)}${consent?'&cloud=true':''}`);
   uploading.setRequestHeader('Content-Type','application/pdf');uploading.timeout=95000;
   uploading.upload.onprogress=e=>{if(e.lengthComputable)$('progress').value=e.loaded/e.total*100;};
   uploading.onload=()=>{
@@ -90,10 +90,10 @@ $('convert').addEventListener('click',async()=>{
 });
 async function cancel(){
   ++generation;clearTimeout(timer);if(uploading){uploading.abort();uploading=null;}
-  try{if(job)await api(`/api/jobs/${job.id}`,{method:'DELETE'});job=null;$('status').textContent='Cancelled. Files on this server are scheduled for deletion.';$('result').hidden=true;$('cancel').hidden=true;$('progress-area').hidden=true;}
+  try{if(job)await api(`api/jobs/${job.id}`,{method:'DELETE'});job=null;$('status').textContent='Cancelled. Files on this server are scheduled for deletion.';$('result').hidden=true;$('cancel').hidden=true;$('progress-area').hidden=true;}
   catch(e){$('status').textContent=e.message;}
   busy=false;refresh();
 }
 $('cancel').addEventListener('click',cancel);$('delete').addEventListener('click',cancel);
-$('download').addEventListener('click',async()=>{try{const response=await api(`/api/jobs/${job.id}/download`);const url=URL.createObjectURL(await response.blob());const a=document.createElement('a');a.href=url;a.download=(selected?.name.replace(/\.pdf$/i,'')||'converted')+'.pptx';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){$('status').textContent=e.message;}});
-fetch('/api/capabilities').then(r=>{if(!r.ok)throw Error();return r.json();}).then(c=>{capabilities=c;refresh();}).catch(()=>{$('availability').textContent='Cannot connect to the conversion service.';});
+$('download').addEventListener('click',async()=>{try{const response=await api(`api/jobs/${job.id}/download`);const url=URL.createObjectURL(await response.blob());const a=document.createElement('a');a.href=url;a.download=(selected?.name.replace(/\.pdf$/i,'')||'converted')+'.pptx';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){$('status').textContent=e.message;}});
+fetch('api/capabilities').then(r=>{if(!r.ok)throw Error();return r.json();}).then(c=>{capabilities=c;refresh();}).catch(()=>{$('availability').textContent='Cannot connect to the conversion service.';});
