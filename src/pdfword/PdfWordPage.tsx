@@ -78,7 +78,7 @@ export function PdfWordPage() {
   const [service, setService] = useState<Service>();
   const [file, setFile] = useState<File>();
   const [checked, setChecked] = useState(false);
-  const [cloud, setCloud] = useState(false);
+  const [cloud, setCloud] = useState(true);
   const [checking, setChecking] = useState(false);
   const [job, setJob] = useState<Job>();
   const notes = reviewNotes(job?.warnings);
@@ -166,7 +166,6 @@ export function PdfWordPage() {
     checker.current?.abort();
     setFile(undefined);
     setChecked(false);
-    setCloud(false);
     setError("");
     setChecking(false);
     const next = files[0]!;
@@ -243,8 +242,7 @@ export function PdfWordPage() {
         setJob(undefined);
         setFile(undefined);
         setChecked(false);
-        setCloud(false);
-      }
+          }
       return true;
     } catch {
       if (mounted.current)
@@ -533,14 +531,7 @@ export function PdfWordPage() {
           )}
           {!result && (
             <div className="word-cloud-note">
-              <strong>
-                {service?.mode === "local"
-                  ? "Conversion on this computer"
-                  : "Cloud conversion"}
-              </strong>
-              <p>
-                Your PDF is uploaded only when you choose Upload and convert.
-              </p>
+
               {file && service?.capabilities?.cloudRecognition && (
                 <label>
                   <input
@@ -549,9 +540,7 @@ export function PdfWordPage() {
                     disabled={busy || !!job?.id}
                     onChange={(event) => setCloud(event.target.checked)}
                   />
-                  Allow OpenAI to read difficult pages in this file. Only when
-                  local conversion needs help, images of those pages may be sent
-                  to OpenAI.
+                  Use AI for difficult pages. Page images may be sent to OpenAI.
                 </label>
               )}
               {service?.capabilities?.reconstruction &&
@@ -569,10 +558,7 @@ export function PdfWordPage() {
                 </p>
                 {service?.capabilities?.cloudRecognition && (
                   <p>
-                    Each new file starts with OpenAI recognition off. If you opt
-                    in, SmartPDF sends images of difficult pages or text regions
-                    to OpenAI. SmartPDF’s deletion period applies to files on
-                    this server.
+                    Turn off AI before uploading for local conversion only.
                   </p>
                 )}
               </details>
@@ -676,7 +662,7 @@ export function PdfWordPage() {
                 }
                 onClick={() => void start()}
               >
-                Upload and convert
+                {cloud && service?.capabilities?.cloudRecognition ? "Upload and convert with AI repair" : "Upload and convert"}
               </button>
             )}
             {busy && !cleanup && (
@@ -768,13 +754,12 @@ export function PdfWordPage() {
       </main>
       {destination && (
         <LeaveTaskDialog
-          description="Leaving requests deletion of temporary conversion files. Download your Word document first if you want to keep it."
+          description="Leaving requests deletion of temporary files. If offline, files expire on the server."
           keep={() => setDestination("")}
           leave={() => {
-            const target = destination;
-            void remove().then((removed) => {
-              if (removed) location.assign(target);
-            });
+            // pagehide aborts local work and requests server deletion with keepalive.
+            // Explicit navigation must also work for expired jobs and offline sessions.
+            location.assign(destination);
           }}
         />
       )}
