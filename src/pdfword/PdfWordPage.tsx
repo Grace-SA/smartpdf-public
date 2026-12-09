@@ -242,7 +242,7 @@ export function PdfWordPage() {
         setJob(undefined);
         setFile(undefined);
         setChecked(false);
-          }
+      }
       return true;
     } catch {
       if (mounted.current)
@@ -531,7 +531,6 @@ export function PdfWordPage() {
           )}
           {!result && (
             <div className="word-cloud-note">
-
               {file && service?.capabilities?.cloudRecognition && (
                 <label>
                   <input
@@ -557,9 +556,7 @@ export function PdfWordPage() {
                     : "Processing details will be available when connected."}
                 </p>
                 {service?.capabilities?.cloudRecognition && (
-                  <p>
-                    Turn off AI before uploading for local conversion only.
-                  </p>
+                  <p>Turn off AI before uploading for local conversion only.</p>
                 )}
               </details>
             </div>
@@ -662,7 +659,9 @@ export function PdfWordPage() {
                 }
                 onClick={() => void start()}
               >
-                {cloud && service?.capabilities?.cloudRecognition ? "Upload and convert with AI repair" : "Upload and convert"}
+                {cloud && service?.capabilities?.cloudRecognition
+                  ? "Upload and convert with AI repair"
+                  : "Upload and convert"}
               </button>
             )}
             {busy && !cleanup && (

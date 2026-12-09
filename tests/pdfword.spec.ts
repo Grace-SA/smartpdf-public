@@ -365,3 +365,48 @@ test("cancelling during job creation waits for its ID and deletes it without upl
   expect(deleted).toBe(true);
   expect(uploads).toBe(0);
 });
+
+test("Word discard leaves an expired job after opting out of default AI", async ({
+  page,
+}) => {
+  await page.route("**/api/pdfword/**", async (route) => {
+    const req = route.request();
+    if (req.url().endsWith("/session"))
+      return route.fulfill({
+        json: {
+          available: true,
+          retentionMinutes: 60,
+          capabilities: { cloudRecognition: true },
+        },
+      });
+    if (req.method() === "POST") {
+      expect(req.postData()).toBeFalsy();
+      return route.fulfill({ status: 201, json: { id, state: "created" } });
+    }
+    if (req.method() === "DELETE")
+      return route.fulfill({ status: 410, json: { error: "Expired" } });
+    if (req.method() === "PUT")
+      return route.fulfill({ status: 202, json: { id, state: "queued" } });
+    if (req.url().endsWith("/result"))
+      return route.fulfill({ body: Buffer.from("PKsynthetic-word-result") });
+    return route.fulfill({ json: { id, state: "succeeded", warnings: [] } });
+  });
+  await page.goto("/pdf-to-word/");
+  await page.locator("input[type=file]").setInputFiles(selection);
+  const ai = page.getByRole("checkbox", { name: /OpenAI/ });
+  await expect(ai).toBeChecked();
+  await ai.uncheck();
+  await page
+    .getByRole("button", { name: "Upload and convert", exact: true })
+    .click();
+  await expect(
+    page.getByRole("link", { name: "Download Word", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("link", { name: /All tools/ })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "Discard task and leave" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  expect(new URL(page.url()).pathname).toBe("/");
+});
