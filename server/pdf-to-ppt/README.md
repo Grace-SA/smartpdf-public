@@ -24,6 +24,8 @@
 
 ## 配置和运行
 
+在仓库根目录安装前端依赖后，运行 `node server/pdf-to-ppt/build-web.mjs` 构建 PPT 页。API 从 `dist/web/` 提供此页面。部署到已有静态目录时，将完整构建产物一起发布。
+
 需要 Python 3.12、已运行的固定 Stirling core、LibreOffice 和字体。Stirling core 使用仓库现有版本/校验清单，不包含在此目录。其 `configs/custom_settings.yml` 需启用 `system.stirlingOfficeConversion: true`。
 
 ```sh

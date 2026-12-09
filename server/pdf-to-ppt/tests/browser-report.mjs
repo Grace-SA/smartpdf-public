@@ -1,14 +1,20 @@
 // Synthetic result rendering only; this is not a real conversion smoke test.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { chromium, webkit } from "@playwright/test";
 
 const files = new Map([
   ["/", ["index.html", "text/html"]],
   ["/app.js", ["app.js", "text/javascript"]],
-  ["/style.css", ["style.css", "text/css"]],
 ]);
+const web = new URL("../dist/web/", import.meta.url);
+for (const asset of await readdir(new URL("assets/", web))) {
+  files.set("/assets/" + asset, [
+    "assets/" + asset,
+    asset.endsWith(".css") ? "text/css" : "text/javascript",
+  ]);
+}
 const server = createServer(async (request, response) => {
   const file = files.get(request.url);
   if (!file) {
@@ -16,7 +22,7 @@ const server = createServer(async (request, response) => {
     return;
   }
   try {
-    const data = await readFile(new URL(`../web/${file[0]}`, import.meta.url));
+    const data = await readFile(new URL(file[0], web));
     response.writeHead(200, { "Content-Type": file[1] }).end(data);
   } catch {
     response.writeHead(500).end();
@@ -76,6 +82,33 @@ try {
       await page.route("**/api/jobs/synthetic-report", (route) =>
         route.fulfill({ json: state }),
       );
+      await page.goto(base);
+      await page.locator(".tools-toggle").click();
+      assert.equal(
+        await page
+          .locator('.tool-nav [aria-current="page"]')
+          .getAttribute("href"),
+        "/pdf-to-powerpoint/",
+      );
+      await page.getByRole("button", { name: "Close tools" }).click();
+      const picker = page.waitForEvent("filechooser");
+      await page.locator('label[for="file"]').click();
+      await (
+        await picker
+      ).setFiles({
+        name: "example.pdf",
+        mimeType: "application/pdf",
+        buffer: Buffer.from("%PDF-1.7 synthetic picker"),
+      });
+      await page.getByRole("link", { name: "← All tools" }).click();
+      await page.getByRole("button", { name: "Keep editing" }).click();
+      assert.match(await page.locator("#filename").innerText(), /example.pdf/);
+      await page.locator(".tools-toggle").click();
+      await page.locator('.tool-nav a[href="/pdf-to-word/"]').click();
+      await page
+        .getByRole("button", { name: "Discard task and leave" })
+        .click();
+      await page.waitForURL("**/pdf-to-word/");
       await page.goto(base);
       await page.evaluate(
         "job = { id: 'synthetic-report', token: 'synthetic-only' }; poll(generation)",

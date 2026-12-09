@@ -6,7 +6,6 @@ import {
   type DiscoveryTool,
   shortcutTools,
   toolGroups,
-  type PublicTool,
 } from "./published-routes";
 import { ToolIcon } from "./ToolIcon";
 
@@ -16,7 +15,7 @@ export function ToolNavigation({
   disabled,
   choose,
 }: {
-  active?: PublicTool;
+  active?: DiscoveryTool;
   keepCurrent: boolean;
   disabled: boolean;
   choose: (tool: DiscoveryTool) => void;
