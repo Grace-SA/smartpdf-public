@@ -66,7 +66,7 @@ export function PdfExcelPage() {
   const [pages, setPages] = useState("");
   const [layout, setLayout] = useState("tables");
   const [numbers, setNumbers] = useState(false);
-  const [cloud, setCloud] = useState(false);
+  const [cloud, setCloud] = useState(true);
   const [ocr, setOcr] = useState(false);
   const [busy, setBusy] = useState(false);
   const [stage, setStage] = useState("");
@@ -163,7 +163,6 @@ export function PdfExcelPage() {
     setUrl("");
     setSheet(0);
     setPages("");
-    setCloud(false);
     setNumbers(false);
     const next = files[0];
     const problem =
@@ -198,7 +197,8 @@ export function PdfExcelPage() {
         ocr: String(ocr),
       });
       if (numbers && extended) params.set("numbers", "1");
-      if (cloud && service.cloudRecognition) params.set("cloud", "1");
+      if (extended && cloud && service.cloudRecognition)
+        params.set("cloud", "1");
       const created = await request<Job>("/jobs?" + params, {
         method: "POST",
         headers: { "Content-Type": "application/pdf" },
@@ -271,7 +271,6 @@ export function PdfExcelPage() {
     setUrl("");
     setError("");
     setPages("");
-    setCloud(false);
     setNumbers(false);
   }
   function navigate(target: string) {
@@ -322,7 +321,6 @@ export function PdfExcelPage() {
         <a className="secondary px-back" href="/">
           ← All tools
         </a>
-        <p className="px-eyebrow">CONVERT PDF</p>
         <h1>
           {url
             ? job?.reviewRequired
@@ -435,11 +433,7 @@ export function PdfExcelPage() {
           >
             {!file ? (
               <div className="px-drop">
-                <div className="px-doc" aria-hidden="true">
-                  PDF → XLSX
-                </div>
                 <h2>Select a PDF</h2>
-                <p>Tables, statements and reports</p>
                 <FilePicker
                   id="pdf-excel-input"
                   accept=".pdf,application/pdf"
@@ -526,10 +520,8 @@ export function PdfExcelPage() {
                         checked={cloud}
                         onChange={(e) => setCloud(e.target.checked)}
                       />
-                      Allow OpenAI to read difficult tables in this file.
-                      SmartPDF sends printed table crops, or selected page
-                      images when it cannot locate a table. OpenAI may retain
-                      request data for abuse monitoring.
+                      Use AI for difficult tables. OpenAI receives table crops
+                      or, if a table cannot be located, selected page images.
                     </label>
                   )}
                   {!ordinary && !extended && (
@@ -553,7 +545,7 @@ export function PdfExcelPage() {
                 <p className="px-muted">
                   Text, leading zeros and long numbers are preserved as text.
                   {extended ? (
-                    "Simple tables convert locally. Complex tables can produce a labelled review copy. Check highlighted cells and the list of omitted pages against your PDF. Cloud recognition requires your choice for each file."
+                    " Check highlighted cells and omitted pages in review copies."
                   ) : ordinary ? (
                     "Scans, forms and complex tables require separate review. If any selected page cannot be checked, the service asks for review. Files are processed locally on the conversion server."
                   ) : (
@@ -579,7 +571,9 @@ export function PdfExcelPage() {
                     }
                     onClick={() => void start()}
                   >
-                    Upload and convert
+                    {extended && service?.cloudRecognition && cloud
+                      ? "Upload and convert with AI repair"
+                      : "Upload and convert"}
                   </button>
                 )}
               </>
@@ -588,11 +582,9 @@ export function PdfExcelPage() {
         )}
         {!url && (
           <aside className="px-privacy">
-            <strong>Self-hosted server processing</strong>
             <p>
-              Your PDF uploads only when you choose Upload and convert.{" "}
               {service
-                ? `${service.region}. Temporary files expire within ${service.retentionMinutes} minutes; cancelling or starting another task deletes them sooner.`
+                ? `${service.region}. Temporary files expire within ${service.retentionMinutes} minutes.`
                 : "Connecting to the conversion service…"}
             </p>
             {!connecting && (!service || !service.available) && (
