@@ -2134,8 +2134,8 @@ export function App() {
               </span>
             </a>
             <p>
-              PDF tools on your device, plus clearly marked cloud Word and
-              PowerPoint and PDF to Word conversion.
+              Use PDF tools on your device or upload for Office conversion, including{" "}
+              <a href="/pdf-to-powerpoint/">PDF to PowerPoint</a>.
             </p>
             <span className="australia-badge">Proudly built in Australia</span>
           </div>

@@ -48,7 +48,7 @@ def create_app(settings=None):
                 'cloud_provider':('OpenAI' if settings.editable_provider == 'stirling' and settings.recognition_socket else None),
                 'ocr_available':settings.local_ocr_available,
                 'ocr_language_selection':False,
-                'release_status':'development; quality acceptance pending'}
+                'release_status':'native slides; limited single-series chart recovery'}
 
     @app.get('/healthz')
     def health():

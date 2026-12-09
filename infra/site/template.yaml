@@ -40,6 +40,10 @@ Parameters:
     Default: "false"
     AllowedValues: ["false", "true"]
     Description: Enable only after core host acceptance and trusted origin TLS.
+  PdfPptApiEnabled:
+    Type: String
+    Default: "false"
+    AllowedValues: ["false", "true"]
   PdfWordApiEnabled:
     Type: String
     Default: "false"
@@ -66,7 +70,11 @@ Conditions:
     - !Not [!Equals [!Ref ReverseOriginDomain, ""]]
     - !Not [!Equals [!Ref ReverseOriginSecret, ""]]
     - !Equals [!Ref PdfWordApiEnabled, "true"]
-  HasReverseOfficeOrigin: !Or [!Condition HasReverseExcel, !Condition HasPdfWordApi]
+  HasPdfPptApi: !And
+    - !Not [!Equals [!Ref ReverseOriginDomain, ""]]
+    - !Not [!Equals [!Ref ReverseOriginSecret, ""]]
+    - !Equals [!Ref PdfPptApiEnabled, "true"]
+  HasReverseOfficeOrigin: !Or [!Condition HasReverseExcel, !Condition HasPdfWordApi, !Condition HasPdfPptApi]
   HasPptApi: !And
     - !Condition HasWordApi
     - !Equals [!Ref PptApiEnabled, "true"]
@@ -610,6 +618,18 @@ Resources:
               Compress: false
               CachePolicyId: !Ref NoCachePolicy
               OriginRequestPolicyId: !Ref PptOriginRequestPolicy
+              ResponseHeadersPolicyId: !Ref SecurityHeaders
+            - !Ref AWS::NoValue
+          - !If
+            - HasPdfPptApi
+            - PathPattern: pdf-to-powerpoint/*
+              TargetOriginId: reverse-office
+              ViewerProtocolPolicy: https-only
+              AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+              CachedMethods: [GET, HEAD]
+              Compress: false
+              CachePolicyId: !Ref NoCachePolicy
+              OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac # Managed AllViewerExceptHostHeader forwards job authorization.
               ResponseHeadersPolicyId: !Ref SecurityHeaders
             - !Ref AWS::NoValue
           - !If
