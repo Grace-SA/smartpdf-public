@@ -18,6 +18,11 @@ function choose(file) {
   if (busy || !file) return;
   if (!/\.pdf$/i.test(file.name)) { $('status').textContent='Please choose a PDF file.'; return; }
   if (capabilities && file.size > capabilities.max_bytes) { $('status').textContent=messages.file_size_limit; return; }
+  document.body.dataset.hasFile='true';
+  $('drop').className='word-selected';
+  $('drop-title').textContent='Selected PDF';
+  $('pick-label').textContent='Change PDF';
+  $('file-limits').hidden=true;
   selected=file; $('filename').textContent=`${file.name} · ${(file.size/1048576).toFixed(2)} MB`;
   $('status').textContent=''; refresh();
 }
@@ -97,3 +102,15 @@ async function cancel(){
 $('cancel').addEventListener('click',cancel);$('delete').addEventListener('click',cancel);
 $('download').addEventListener('click',async()=>{try{const response=await api(`api/jobs/${job.id}/download`);const url=URL.createObjectURL(await response.blob());const a=document.createElement('a');a.href=url;a.download=(selected?.name.replace(/\.pdf$/i,'')||'converted')+'.pptx';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){$('status').textContent=e.message;}});
 fetch('api/capabilities').then(r=>{if(!r.ok)throw Error();return r.json();}).then(c=>{capabilities=c;refresh();}).catch(()=>{$('availability').textContent='Cannot connect to the conversion service.';});
+
+window.addEventListener('pagehide', () => {
+  ++generation;
+  clearTimeout(timer);
+  if (uploading) uploading.abort();
+  if (job) void fetch(`api/jobs/${job.id}`, {
+    method: 'DELETE',
+    headers: {Authorization: `Bearer ${job.token}`},
+    keepalive: true,
+  }).catch(() => {});
+});
+window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });

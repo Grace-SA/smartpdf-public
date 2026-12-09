@@ -138,7 +138,7 @@ def create_app(settings=None):
             raise HTTPException(410, 'output_expired')
         return FileResponse(path, media_type='application/vnd.openxmlformats-officedocument.presentationml.presentation', filename='converted.pptx')
 
-    web = Path(__file__).resolve().parents[2]/'web'
+    web = Path(__file__).resolve().parents[2]/'dist'/'web'
     if web.is_dir():
         app.mount('/', StaticFiles(directory=web, html=True), name='web')
     return app

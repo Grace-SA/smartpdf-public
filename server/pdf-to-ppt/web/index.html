@@ -1,15 +1,18 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PDF to PowerPoint · SmartPDF</title><link rel="stylesheet" href="style.css"><script src="app.js" defer></script></head>
-<body><header><a href="/" class="brand">Smart<span>PDF</span></a><span>PDF to PowerPoint</span></header>
-<main><h1>PDF to PowerPoint</h1>
-<section class="workspace" aria-label="Conversion settings"><div id="drop" class="drop"><label class="pick" for="file">Choose PDF</label><input id="file" type="file" accept="application/pdf,.pdf"><p id="filename" class="subtle">One PDF · up to 30 MB · 200 pages</p></div>
+<title>PDF to PowerPoint · SmartPDF</title><script type="module" src="./shell.tsx"></script><script src="app.js" defer></script></head>
+<body class="product-app word-app" data-screen="task"><header id="ppt-header"><a href="/" class="brand">SmartPDF home</a></header>
+<main class="word-page"><div class="task-heading"><a class="secondary" href="/">← All tools</a><div><h1>PDF to PowerPoint</h1></div></div>
+<section class="word-card" aria-label="Conversion settings"><div id="drop" class="word-dropzone">
+<div class="word-selection-copy"><h2 id="drop-title">Drop your PDF here</h2><p id="filename">or choose a file from your device</p></div>
+<label class="file-label native-file-picker" for="file"><span id="pick-label">Select PDF file</span><input id="file" type="file" accept="application/pdf,.pdf"></label>
+<p class="limits" id="file-limits">One PDF · up to 30 MiB · up to 200 pages</p></div>
 <fieldset><legend>Slide format</legend><label class="option"><input type="radio" name="mode" value="editable" checked><span><strong>Editable PowerPoint</strong><small>Keep text editable where available.</small></span></label>
 <label class="option"><input type="radio" name="mode" value="preserve"><span><strong>Preserve appearance</strong><small>One image per slide.</small></span></label></fieldset>
 <label id="language-row" for="language">Document language <select id="language"><option value="en-US">English</option><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option><option value="ja-JP">日本語</option><option value="ko-KR">한국어</option><option value="de-DE">Deutsch</option><option value="fr-FR">Français</option><option value="es-ES">Español</option></select></label>
 <label id="cloud-row" hidden><input id="cloud" type="checkbox" checked> Repair missing chart data with AI. Only affected chart regions are sent to OpenAI.</label>
 <p id="availability" role="status" class="notice">Checking service availability…</p><p id="privacy" class="subtle"></p>
-<button id="convert" class="primary" disabled>Upload and convert</button><button id="cancel" class="secondary" hidden>Cancel and delete</button>
+<button id="convert" class="word-convert" disabled>Upload and convert</button><button id="cancel" class="secondary" hidden>Cancel and delete</button>
 <div id="progress-area" hidden><progress id="progress" max="100" value="0"></progress></div>
-<p id="status" role="status" aria-live="polite"></p><div id="result" hidden><ul id="page-review" aria-label="Pages to review"></ul><button id="download" class="primary">Download PowerPoint (.pptx)</button><button id="delete" class="secondary">Delete files</button></div></section>
+<p id="status" role="status" aria-live="polite"></p><div id="result" hidden><ul id="page-review" aria-label="Pages to review"></ul><button id="download" class="word-convert">Download PowerPoint (.pptx)</button><button id="delete" class="secondary">Delete files</button></div></section>
 <footer><a href="/privacy/">Privacy and file handling</a></footer></main></body></html>
