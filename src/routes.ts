@@ -164,10 +164,15 @@ export const toolPaths = Object.fromEntries(
   catalogTools.map((id) => [id, toolCatalog[id].path]),
 ) as Record<DiscoveryTool, string>;
 
+export function toolFromPath(pathname: string): DiscoveryTool | null;
+export function toolFromPath<T extends DiscoveryTool>(
+  pathname: string,
+  tools: readonly T[],
+): T | null;
 export function toolFromPath(
   pathname: string,
-  tools: readonly PublicTool[] = publicTools,
-): PublicTool | null {
+  tools: readonly DiscoveryTool[] = catalogTools,
+): DiscoveryTool | null {
   const normalized = pathname.endsWith("/") ? pathname : pathname + "/";
   return tools.find((id) => toolPaths[id] === normalized) ?? null;
 }
