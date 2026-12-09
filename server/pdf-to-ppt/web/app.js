@@ -5,16 +5,20 @@ const messages = {provider_not_configured:'Editable conversion is not configured
 const mode = () => document.querySelector('input[name="mode"]:checked').value;
 function refresh() {
   const editable = mode() === 'editable';
+  $('cloud-row').hidden = !editable || !capabilities?.cloud_provider;
+  if ($('cloud-row').hidden) $('cloud').checked=false;
+  $('cloud').disabled=busy;
   $('language-row').hidden = !editable || !capabilities?.ocr_available || !capabilities?.ocr_language_selection;
   $('availability').textContent = editable && capabilities && !capabilities.editable_available ? messages.provider_not_configured : '';
   $('convert').disabled = busy || !selected || !capabilities || (editable && !capabilities.editable_available);
-  $('privacy').textContent = capabilities ? `Your file will be processed by our self-hosted service. ${editable && !capabilities.ocr_available ? 'Scanned text remains an image; OCR is unavailable. ' : ''}Files on this server expire after ${Math.round(capabilities.retention_seconds/60)} minutes. You can delete them earlier.` : '';
+  $('privacy').textContent = capabilities ? `Your file will be processed by our self-hosted service. ${editable && !capabilities.ocr_available && !capabilities.cloud_provider ? 'Scanned text remains an image; OCR is unavailable. ' : ''}Files on this server expire after ${Math.round(capabilities.retention_seconds/60)} minutes. You can delete them earlier.` : '';
   document.querySelectorAll('input[name="mode"],#language,#file').forEach(x=>x.disabled=busy);
 }
 function choose(file) {
   if (busy || !file) return;
   if (!/\.pdf$/i.test(file.name)) { $('status').textContent='Please choose a PDF file.'; return; }
   if (capabilities && file.size > capabilities.max_bytes) { $('status').textContent=messages.file_size_limit; return; }
+  $('cloud').checked=false;
   selected=file; $('filename').textContent=`${file.name} · ${(file.size/1048576).toFixed(2)} MB`;
   $('status').textContent=''; refresh();
 }
@@ -36,6 +40,11 @@ async function poll(epoch) {
       $('result').hidden=false;
       $('page-review').replaceChildren();
       $('status').textContent=data.mode==='preserve' ? 'Ready. Each slide contains a page image; its text and objects are not editable.' : 'Converted — review required. Check the layout, numbers and scanned text before using this file.';
+      for (const entry of data.report?.regional_repairs || []) {
+        const item = document.createElement('li');
+        item.textContent = entry.page ? `Page ${entry.page}: ${entry.message}` : entry.message;
+        $('page-review').append(item);
+      }
       if (data.report?.assistance) {
         $('status').textContent += ' Graphics remain images.';
         for (const page of data.report.assistance.pages) {
@@ -64,10 +73,11 @@ $('convert').addEventListener('click',async()=>{
   if (!selected || busy) return;
   // Retain a known job until deletion succeeds, so its files remain user-deletable.
   if(job){try{await api(`/api/jobs/${job.id}`,{method:'DELETE'});}catch(e){$('status').textContent=e.message;return;}}
+  const consent=mode()==='editable' && !!capabilities.cloud_provider && $('cloud').checked;
   const epoch=++generation; job=null; busy=true; refresh(); $('result').hidden=true;$('cancel').hidden=false;$('progress-area').hidden=false;
   $('status').textContent='Uploading your PDF…';$('progress').value=0;
   uploading=new XMLHttpRequest();
-  uploading.open('POST',`/api/jobs?mode=${mode()}&language=${encodeURIComponent($('language').value)}`);
+  uploading.open('POST',`/api/jobs?mode=${mode()}&language=${encodeURIComponent($('language').value)}${consent?'&cloud=true':''}`);
   uploading.setRequestHeader('Content-Type','application/pdf');uploading.timeout=95000;
   uploading.upload.onprogress=e=>{if(e.lengthComputable)$('progress').value=e.loaded/e.total*100;};
   uploading.onload=()=>{

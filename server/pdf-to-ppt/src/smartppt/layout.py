@@ -278,13 +278,14 @@ def extract_native(page, *, split_words=False, allow_quarter_turns=False, partia
         return runs,remove,sorted(set(unsupported))
 
 
-def page_background(page,remove,max_side=1800,scale_limit=2.5):
+def page_background(page,remove,max_side=1800,scale_limit=2.5,*,annotations=None):
     disabled=[]
     try:
         for obj in remove:
             if not pdfium.raw.FPDFPageObj_SetIsActive(obj,False):raise RuntimeError('cannot remove native text')
             disabled.append(obj)
-        with closing(page.render(scale=min(scale_limit,max_side/max(page.get_size())))) as bitmap:
+        options = {} if annotations is None else {'draw_annots': annotations}
+        with closing(page.render(scale=min(scale_limit,max_side/max(page.get_size())), **options)) as bitmap:
             image=bitmap.to_pil().convert('RGB').copy()
     finally:
         for obj in disabled:pdfium.raw.FPDFPageObj_SetIsActive(obj,True)

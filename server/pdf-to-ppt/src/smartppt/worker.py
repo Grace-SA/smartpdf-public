@@ -30,6 +30,7 @@ def run_job(settings, job_id):
     folder = settings.root/job_id
     source, target = folder/'input.pdf', folder/'output.part'
     try:
+        regional = None
         assistance = None
         info = inspect_pdf(source, settings.max_bytes, settings.max_pages)
         if job['mode'] == 'editable':
@@ -57,12 +58,22 @@ def run_job(settings, job_id):
                 from .portable_fonts import try_portable_fonts
                 assistance = try_portable_fonts(source,target,assistance,settings)
                 original.unlink(missing_ok=True)
+            if settings.recognition_socket:
+                from .chart_repair import repair
+                inspect_pptx(target, info, job['mode'])
+                try:
+                    regional = repair(source,target,socket_path=settings.recognition_socket if job['cloud_consent'] else None)
+                except Exception:
+                    # repair replaces the validated baseline only after its complete candidate opens.
+                    regional = [dict(page=None,status='review',message='Chart data could not be verified. The original conversion is available for review.')]
         else:
             convert_preserve(source, target, info)
         if not store.update(job_id, 'validating', ('processing',)):
             target.unlink(missing_ok=True)
             return
         report = inspect_pptx(target, info, job['mode'])
+        if regional is not None:
+            report['regional_repairs'] = regional
         if assistance is not None:
             report['assistance'] = assistance
         target.replace(folder/'output.pptx')

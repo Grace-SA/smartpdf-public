@@ -45,7 +45,7 @@ def create_app(settings=None):
                 'retention_seconds':settings.retention_seconds,
                 'languages':sorted(LANGUAGES),
                 'editable_provider':settings.editable_provider,
-                'cloud_provider':None,
+                'cloud_provider':('OpenAI' if settings.editable_provider == 'stirling' and settings.recognition_socket else None),
                 'ocr_available':settings.local_ocr_available,
                 'ocr_language_selection':False,
                 'release_status':'development; quality acceptance pending'}
@@ -55,11 +55,13 @@ def create_app(settings=None):
         return {'status':'ok'}
 
     @app.post('/api/jobs', status_code=202)
-    async def create_job(request: Request, mode: str='editable', language: str='en-US'):
+    async def create_job(request: Request, mode: str='editable', language: str='en-US', cloud: bool=False):
         if mode not in ('editable','preserve') or language not in LANGUAGES:
             raise HTTPException(422, 'invalid_options')
         if mode == 'editable' and not settings.editable_available:
             raise HTTPException(503, 'provider_not_configured')
+        if cloud and (mode != 'editable' or settings.editable_provider != 'stirling' or not settings.recognition_socket):
+            raise HTTPException(422, 'cloud_unavailable')
         if request.headers.get('content-type','').split(';')[0] != 'application/pdf':
             raise HTTPException(415, 'pdf_required')
         try:
@@ -69,7 +71,7 @@ def create_app(settings=None):
         if declared > settings.max_bytes:
             raise HTTPException(413, 'file_size_limit')
         try:
-            job_id, token = store.create(mode, language)
+            job_id, token = store.create(mode, language, cloud_consent=cloud)
         except ConversionError:
             raise HTTPException(429, 'queue_full', headers={'Retry-After':'10'})
         folder = settings.root/job_id
