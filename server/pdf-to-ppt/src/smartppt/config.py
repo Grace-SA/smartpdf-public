@@ -24,6 +24,8 @@ class Settings:
     oxr_runner: str = field(default_factory=lambda: os.getenv('SMARTPPT_OXR_RUNNER', ''))
     renderer_path: str = field(default_factory=lambda: os.getenv('SMARTPPT_RENDERER', ''))
 
+    recognition_socket: str = field(default_factory=lambda: os.getenv('SMARTPPT_RECOGNITION_SOCKET', ''))
+
     @property
     def local_ocr_available(self):
         return self.layout_assistance and Path(self.ocr_python).is_file() and Path(self.ocr_runner).is_file()

@@ -53,6 +53,15 @@ def body_for(model, message):
     ):
         schema = fields(dict(values=strings))
         prompt = f"Read all {message['count']} numbered cell crops in label order. Blue indices are labels. Read rotated text. Preserve exact printed digits, signs, names, punctuation and leading zeros. For an empty cell return an empty string. Use [unreadable] if unclear. Do not infer missing characters."
+    elif message["mode"] == "ppt-chart" and message["count"] == 0:
+        schema = fields(dict(kind=dict(type="string", enum=["bar","line","pie","unclear"]),
+                             series=dict(type="string"), categories=strings, values=strings,
+                             uncertain=dict(type="boolean")))
+        prompt = ("Read this single printed chart. Use bar for vertical bars. Give the printed title, "
+                  "category names and exact data label strings in category order. For pie charts follow "
+                  "the printed legend order and match slice colors. Do not report axis ticks as data. "
+                  "If any value is not explicitly printed or its association is ambiguous, set uncertain "
+                  "to true. Never interpolate or compute values.")
     elif message["mode"] == "word-lines" and type(message["count"]) is int and 1 <= message["count"] <= 8:
         styles = [f"{family}-{weight}" for family in ("serif", "sans", "mono")
                   for weight in ("regular", "bold", "italic", "bolditalic")]

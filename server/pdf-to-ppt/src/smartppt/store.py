@@ -16,27 +16,30 @@ class Store:
         self.db = settings.root/'jobs.sqlite3'
         with self.connect() as c:
             c.execute('PRAGMA journal_mode=WAL')
+            c.execute('BEGIN IMMEDIATE')
             c.execute('''CREATE TABLE IF NOT EXISTS jobs (
                 id TEXT PRIMARY KEY, token_hash TEXT NOT NULL, state TEXT NOT NULL,
                 mode TEXT NOT NULL, language TEXT NOT NULL, created REAL NOT NULL,
                 updated REAL NOT NULL, expires REAL NOT NULL, error TEXT, report TEXT,
                 provider_job TEXT)''')
+            if 'cloud_consent' not in {row[1] for row in c.execute('PRAGMA table_info(jobs)')}:
+                c.execute('ALTER TABLE jobs ADD COLUMN cloud_consent INTEGER NOT NULL DEFAULT 0')
 
     def connect(self):
         c = sqlite3.connect(self.db, timeout=10)
         c.row_factory = sqlite3.Row
         return c
 
-    def create(self, mode, language):
+    def create(self, mode, language, *, cloud_consent=False):
         now, token, job_id = time.time(), secrets.token_urlsafe(32), uuid.uuid4().hex
         with self.connect() as c:
             c.execute('BEGIN IMMEDIATE')
             count = c.execute("SELECT count(*) FROM jobs WHERE state IN ('uploading','queued','processing','validating')").fetchone()[0]
             if count >= self.settings.max_queue:
                 raise ConversionError('queue_full')
-            c.execute('INSERT INTO jobs VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+            c.execute('INSERT INTO jobs (id,token_hash,state,mode,language,created,updated,expires,error,report,provider_job,cloud_consent) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
                       (job_id, hashlib.sha256(token.encode()).hexdigest(), 'uploading', mode, language,
-                       now, now, now+self.settings.retention_seconds, None, None, None))
+                       now, now, now+self.settings.retention_seconds, None, None, None, int(cloud_consent)))
         (self.settings.root/job_id).mkdir(mode=0o700)
         return job_id, token
 
