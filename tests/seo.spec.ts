@@ -1,6 +1,6 @@
 import { selectTool } from "./navigation";
 import { expect, test } from "@playwright/test";
-import { publicTools, toolPaths } from "../src/routes";
+import { catalogTools, publicTools, toolPaths } from "../src/routes";
 
 test("sitemap includes every public tool exactly once with working canonical pages", async ({
   request,
@@ -32,7 +32,7 @@ test("homepage exposes every crawlable tool and the wordmark", async ({
   await page.goto("/");
   await expect(page.locator("header .brand-wordmark")).toHaveText("SmartPDF");
   await expect(page.locator('.tool-nav a[role="button"]')).toHaveCount(
-    publicTools.length,
+    catalogTools.length,
   );
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
     "href",

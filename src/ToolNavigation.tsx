@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type MouseEvent } from "react";
 import {
   toolPaths,
   toolCatalog,
-  publicTools,
+  discoveryTools,
+  type DiscoveryTool,
   shortcutTools,
   toolGroups,
   type PublicTool,
@@ -18,7 +19,7 @@ export function ToolNavigation({
   active?: PublicTool;
   keepCurrent: boolean;
   disabled: boolean;
-  choose: (tool: PublicTool) => void;
+  choose: (tool: DiscoveryTool) => void;
 }) {
   const [open, setOpen] = useState(false);
   const host = useRef<HTMLDivElement>(null);
@@ -29,7 +30,7 @@ export function ToolNavigation({
     setOpen(false);
     if (restoreFocus) toggle.current?.focus({ preventScroll: true });
   }
-  function select(event: MouseEvent<HTMLAnchorElement>, id: PublicTool) {
+  function select(event: MouseEvent<HTMLAnchorElement>, id: DiscoveryTool) {
     // Preserve native links for opening a clean tool in another tab.
     if (
       !disabled &&
@@ -147,7 +148,7 @@ export function ToolNavigation({
           {toolGroups.map((group) => (
             <section className="tool-menu-group" key={group} aria-label={group}>
               <h2>{group}</h2>
-              {publicTools
+              {discoveryTools
                 .filter((id) => toolCatalog[id].group === group)
                 .map((id) => (
                   <a

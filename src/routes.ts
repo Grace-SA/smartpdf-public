@@ -23,6 +23,13 @@ export const toolCatalog = {
     summary: "Extract PDF tables into Excel with self-hosted processing.",
     group: "Convert PDF",
   },
+  pdfPpt: {
+    path: "/pdf-to-powerpoint/",
+    title: "PDF to PowerPoint",
+    label: "PDF to PowerPoint",
+    summary: "Convert PDF pages to editable PowerPoint slides.",
+    group: "Convert PDF",
+  },
   ppt: {
     path: "/powerpoint-to-pdf/",
     title: "PowerPoint to PDF",
@@ -131,8 +138,13 @@ export const toolCatalog = {
   },
 } as const;
 
-export type PublicTool = keyof typeof toolCatalog;
-export const publicTools = Object.keys(toolCatalog) as PublicTool[];
+export type DiscoveryTool = keyof typeof toolCatalog;
+// The PowerPoint converter serves its own document at the same-origin URL.
+export type PublicTool = Exclude<DiscoveryTool, "pdfPpt">;
+export const catalogTools = Object.keys(toolCatalog) as DiscoveryTool[];
+export const publicTools = catalogTools.filter(
+  (id): id is PublicTool => id !== "pdfPpt",
+);
 // Protect source remains reviewable while its separate release acceptance is pending.
 export const enabledTools = (
   includeProtect = false,
@@ -149,13 +161,18 @@ export const enabledTools = (
   );
 export const shortcutTools: PublicTool[] = ["combine", "split", "compress"];
 export const toolPaths = Object.fromEntries(
-  publicTools.map((id) => [id, toolCatalog[id].path]),
-) as Record<PublicTool, string>;
+  catalogTools.map((id) => [id, toolCatalog[id].path]),
+) as Record<DiscoveryTool, string>;
 
+export function toolFromPath(pathname: string): DiscoveryTool | null;
+export function toolFromPath<T extends DiscoveryTool>(
+  pathname: string,
+  tools: readonly T[],
+): T | null;
 export function toolFromPath(
   pathname: string,
-  tools: readonly PublicTool[] = publicTools,
-): PublicTool | null {
+  tools: readonly DiscoveryTool[] = catalogTools,
+): DiscoveryTool | null {
   const normalized = pathname.endsWith("/") ? pathname : pathname + "/";
   return tools.find((id) => toolPaths[id] === normalized) ?? null;
 }

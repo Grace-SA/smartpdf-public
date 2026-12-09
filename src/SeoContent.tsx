@@ -1,7 +1,7 @@
 import {
   absoluteUrl,
   toolPaths,
-  publicTools,
+  discoveryTools,
   toolCatalog,
   type PublicTool,
 } from "./published-routes";
@@ -500,7 +500,7 @@ export function SeoContent({
       <nav className="more-tools" aria-label="More PDF tools">
         <h2>More PDF tools</h2>
         <div className="more-tools-grid">
-          {publicTools
+          {discoveryTools
             .filter((id) => id !== tool)
             .map((id) => (
               <a href={toolPaths[id]} key={id}>

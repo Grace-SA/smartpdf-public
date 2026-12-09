@@ -39,6 +39,7 @@ import {
   toolPaths,
   publicTools,
   toolCatalog,
+  discoveryTools,
   type PublicTool,
 } from "./published-routes";
 import { track } from "./analytics";
@@ -367,12 +368,13 @@ export function App() {
     }
     return false;
   }
-  function chooseTool(next: Tool, reuse = false) {
+  function chooseTool(next: Tool | "pdfPpt", reuse = false) {
     if (job.current || photoBusy || packing) return;
     guard(() => {
       if (
         next === "word" ||
         next === "ppt" ||
+        next === "pdfPpt" ||
         next === "excel" ||
         next === "pdfword" ||
         next === "pdfExcel"
@@ -1430,7 +1432,7 @@ export function App() {
               upload only when you start.
             </p>
             <div className="tool-cards">
-              {publicTools.map((t) => (
+              {discoveryTools.map((t) => (
                 <a
                   key={t}
                   href={toolPaths[t]}
@@ -1443,7 +1445,7 @@ export function App() {
                   <span className={`tool-icon icon-${t}`} aria-hidden="true">
                     <ToolIcon tool={t} />
                   </span>
-                  <h2>{toolTitles[t]}</h2>
+                  <h2>{toolCatalog[t].title}</h2>
                   <p>{toolCatalog[t].summary}</p>
                 </a>
               ))}
@@ -2133,10 +2135,7 @@ export function App() {
                 <strong>PDF</strong>
               </span>
             </a>
-            <p>
-              Use PDF tools on your device or upload for Office conversion, including{" "}
-              <a href="/pdf-to-powerpoint/">PDF to PowerPoint</a>.
-            </p>
+            <p>Use PDF tools on your device or upload for Office conversion.</p>
             <span className="australia-badge">Proudly built in Australia</span>
           </div>
           <nav aria-label="PDF tools" className="footer-column footer-tools">
@@ -2144,10 +2143,10 @@ export function App() {
             <div
               className="footer-tool-links"
               style={{
-                gridTemplateRows: `repeat(${Math.ceil(publicTools.length / 2)}, auto)`,
+                gridTemplateRows: `repeat(${Math.ceil(discoveryTools.length / 2)}, auto)`,
               }}
             >
-              {publicTools.map((id) => (
+              {discoveryTools.map((id) => (
                 <a key={id} href={toolPaths[id]}>
                   {toolCatalog[id].title}
                 </a>

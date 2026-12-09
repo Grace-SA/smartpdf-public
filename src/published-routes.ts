@@ -1,4 +1,8 @@
-import { enabledTools, toolFromPath as catalogPath } from "./routes";
+import {
+  catalogTools,
+  enabledTools,
+  toolFromPath as catalogPath,
+} from "./routes";
 export {
   toolCatalog,
   toolGroups,
@@ -6,7 +10,7 @@ export {
   shortcutTools,
   absoluteUrl,
 } from "./routes";
-export type { PublicTool } from "./routes";
+export type { DiscoveryTool, PublicTool } from "./routes";
 
 // Development and CI can review Protect without publishing its entry points.
 const reviewProtect =
@@ -19,3 +23,7 @@ export const publicTools = enabledTools(
 );
 export const toolFromPath = (pathname: string) =>
   catalogPath(pathname, publicTools);
+
+export const discoveryTools = catalogTools.filter(
+  (id) => id === "pdfPpt" || publicTools.includes(id),
+);

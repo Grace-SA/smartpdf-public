@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { openTools, selectToolPath } from "./navigation";
-import { publicTools } from "../src/routes";
+import { catalogTools } from "../src/routes";
 const tools = [
   ["merge-pdf", "combine-files", ".combine-task:not(.empty-inputs)"],
   ["split-pdf", "pdf-file", ".split-task"],
@@ -52,7 +52,7 @@ for (const width of [390, 1440]) {
         const before = (await page.locator("header").boundingBox())!.height;
         await openTools(page);
         await expect(page.locator(".tool-nav a:visible")).toHaveCount(
-          publicTools.length,
+          catalogTools.length,
         );
         await expect(
           page.locator(`.tool-nav a[href="/${path}/"]`),
@@ -77,7 +77,7 @@ for (const width of [390, 1440]) {
         ).toBeCloseTo(before, 0);
         await openTools(page);
         await expect(page.locator(".tool-nav a:visible")).toHaveCount(
-          publicTools.length,
+          catalogTools.length,
         );
         // Choosing the current tool closes the menu and preserves the task.
         await page.locator(`.tool-nav a[href="/${path}/"]`).click();
@@ -155,7 +155,7 @@ test("menu keyboard, outside click, resizing and all viewport layouts", async ({
     await page.setViewportSize({ width, height: 844 });
     await openTools(page);
     await expect(page.locator(".tool-nav a:visible")).toHaveCount(
-      publicTools.length,
+      catalogTools.length,
     );
     const layout = await page.evaluate(() => {
       const nav = document.querySelector(".tool-nav")!.getBoundingClientRect();
