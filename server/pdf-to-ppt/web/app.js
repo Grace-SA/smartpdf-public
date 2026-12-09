@@ -6,19 +6,18 @@ const mode = () => document.querySelector('input[name="mode"]:checked').value;
 function refresh() {
   const editable = mode() === 'editable';
   $('cloud-row').hidden = !editable || !capabilities?.cloud_provider;
-  if ($('cloud-row').hidden) $('cloud').checked=false;
+  $('convert').textContent = !$('cloud-row').hidden && $('cloud').checked ? 'Upload and convert with AI repair' : 'Upload and convert';
   $('cloud').disabled=busy;
   $('language-row').hidden = !editable || !capabilities?.ocr_available || !capabilities?.ocr_language_selection;
   $('availability').textContent = editable && capabilities && !capabilities.editable_available ? messages.provider_not_configured : '';
   $('convert').disabled = busy || !selected || !capabilities || (editable && !capabilities.editable_available);
-  $('privacy').textContent = capabilities ? `Your file will be processed by our self-hosted service. ${editable && !capabilities.ocr_available && !capabilities.cloud_provider ? 'Scanned text remains an image; OCR is unavailable. ' : ''}Files on this server expire after ${Math.round(capabilities.retention_seconds/60)} minutes. You can delete them earlier.` : '';
+  $('privacy').textContent = capabilities ? `Processed in Malaysia · Files expire after ${Math.round(capabilities.retention_seconds/60)} minutes.` : '';
   document.querySelectorAll('input[name="mode"],#language,#file').forEach(x=>x.disabled=busy);
 }
 function choose(file) {
   if (busy || !file) return;
   if (!/\.pdf$/i.test(file.name)) { $('status').textContent='Please choose a PDF file.'; return; }
   if (capabilities && file.size > capabilities.max_bytes) { $('status').textContent=messages.file_size_limit; return; }
-  $('cloud').checked=false;
   selected=file; $('filename').textContent=`${file.name} · ${(file.size/1048576).toFixed(2)} MB`;
   $('status').textContent=''; refresh();
 }
@@ -64,6 +63,7 @@ async function poll(epoch) {
     refresh();
   } catch(error) { if(epoch===generation){busy=false;$('status').textContent=error.message;$('cancel').hidden=false;refresh();} }
 }
+$('cloud').addEventListener('change', refresh);
 $('file').addEventListener('change',e=>choose(e.target.files[0]));
 document.querySelectorAll('[name="mode"]').forEach(x=>x.addEventListener('change',refresh));
 for(const event of ['dragenter','dragover']) $('drop').addEventListener(event,e=>{e.preventDefault();$('drop').classList.add('drag');});
