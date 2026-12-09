@@ -2147,6 +2147,7 @@ export function App() {
                 gridTemplateRows: `repeat(${Math.ceil(publicTools.length / 2)}, auto)`,
               }}
             >
+              <a href="/pdf-to-powerpoint/">PDF to PowerPoint</a>
               {publicTools.map((id) => (
                 <a key={id} href={toolPaths[id]}>
                   {toolCatalog[id].title}
